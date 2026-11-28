@@ -55,7 +55,8 @@ react {
     // Force `--minify true` for Repack. The RN gradle task hardcodes minifyEnabled=false when Hermes
     // is on, an assumption from the Metro era. Under Repack the SWC minifier does real dead-code
     // elimination and tree-shaking, and commander applies the last value passed.
-    extraPackagerArgs = ["--minify", "true"]
+    // Fork QA build: unminified bundle (the minified one does not start in this fork build).
+    extraPackagerArgs = ["--minify", "false"]
 
     /* Hermes Commands */
     //   The hermes compiler command to run. By default it is 'hermesc'
