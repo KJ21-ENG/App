@@ -1,0 +1,38 @@
+diff --git a/node_modules/react-native/Libraries/ReactNative/BridgelessUIManager.js b/node_modules/react-native/Libraries/ReactNative/BridgelessUIManager.js
+index 0db6d34..f5383c4 100644
+--- a/node_modules/react-native/Libraries/ReactNative/BridgelessUIManager.js
++++ b/node_modules/react-native/Libraries/ReactNative/BridgelessUIManager.js
+@@ -14,7 +14,6 @@ import type {RootTag} from '../Types/RootTagTypes';
+ import type {UIManagerJSInterface} from '../Types/UIManagerJSInterface';
+ 
+ import {unstable_hasComponent} from '../NativeComponent/NativeComponentRegistryUnstable';
+-import defineLazyObjectProperty from '../Utilities/defineLazyObjectProperty';
+ import Platform from '../Utilities/Platform';
+ import {getFabricUIManager} from './FabricUIManager';
+ import nullthrows from 'nullthrows';
+@@ -396,19 +395,11 @@ const UIManagerJS: UIManagerJSInterface & {[string]: any} = {
+   },
+ };
+ 
+-if (getUIManagerConstants) {
+-  Object.keys(getUIManagerConstantsCached()).forEach(viewConfigName => {
+-    UIManagerJS[viewConfigName] = getUIManagerConstantsCached()[viewConfigName];
+-  });
+-
+-  if (UIManagerJS.getConstants().ViewManagerNames) {
+-    UIManagerJS.getConstants().ViewManagerNames.forEach(viewManagerName => {
+-      defineLazyObjectProperty(UIManagerJS, viewManagerName, {
+-        get: () =>
+-          nullthrows(UIManagerJS.getConstantsForViewManager)(viewManagerName),
+-      });
+-    });
+-  }
+-}
++// [Expensify] No eager copy of the legacy interop constants onto UIManager. Copying them
++// meant one synchronous native call at module evaluation that builds the config of every
++// eager view manager by reflection, before the first screen. The supported APIs
++// (getViewManagerConfig, getConstants, getConstantsForViewManager) fetch on demand.
++// Reading a view manager config as `UIManager.<ViewManagerName>` is not supported: use
++// `UIManager.getViewManagerConfig(name)`.
+ 
+ export default UIManagerJS;
