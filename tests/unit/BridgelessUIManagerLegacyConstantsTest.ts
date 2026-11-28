@@ -43,8 +43,6 @@ const getConstantsForViewManager = jest.fn<ViewManagerConfig | undefined, [strin
 const getDefaultEventTypes = jest.fn<Record<string, unknown>, []>();
 const hasComponent = jest.fn<boolean, [string]>();
 
-const testGlobal = globalThis as unknown as Record<string, unknown>;
-
 /** Evaluates React Native's real UIManager module in a fresh module registry, as Android's new architecture does. */
 function loadUIManager(): UIManagerUnderTest {
     let uiManager: UIManagerUnderTest | undefined;
@@ -80,16 +78,16 @@ describe('BridgelessUIManager legacy view manager constants', () => {
         getDefaultEventTypes.mockReturnValue({});
         hasComponent.mockImplementation((name) => name === EAGER_VIEW_MANAGER || name === LAZY_VIEW_MANAGER);
 
-        testGlobal[BRIDGELESS_GLOBAL] = true;
-        testGlobal[GET_CONSTANTS_GLOBAL] = getConstants;
-        testGlobal[GET_CONSTANTS_FOR_VIEW_MANAGER_GLOBAL] = getConstantsForViewManager;
-        testGlobal[GET_DEFAULT_EVENT_TYPES_GLOBAL] = getDefaultEventTypes;
-        testGlobal[HAS_COMPONENT_GLOBAL] = hasComponent;
+        Reflect.set(globalThis, BRIDGELESS_GLOBAL, true);
+        Reflect.set(globalThis, GET_CONSTANTS_GLOBAL, getConstants);
+        Reflect.set(globalThis, GET_CONSTANTS_FOR_VIEW_MANAGER_GLOBAL, getConstantsForViewManager);
+        Reflect.set(globalThis, GET_DEFAULT_EVENT_TYPES_GLOBAL, getDefaultEventTypes);
+        Reflect.set(globalThis, HAS_COMPONENT_GLOBAL, hasComponent);
     });
 
     afterEach(() => {
         for (const name of TEST_GLOBALS) {
-            delete testGlobal[name];
+            Reflect.deleteProperty(globalThis, name);
         }
     });
 
