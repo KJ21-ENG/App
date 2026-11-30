@@ -11,7 +11,7 @@ import variables from '@styles/variables';
 import CONST from '@src/CONST';
 
 import React from 'react';
-import {View} from 'react-native';
+import {PixelRatio, View} from 'react-native';
 import type {SharedValue} from 'react-native-reanimated';
 
 import Animated, {clamp, SensorType, useAnimatedReaction, useAnimatedSensor, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring} from 'react-native-reanimated';
@@ -24,8 +24,8 @@ const IMAGE_OFFSET_Y = 20;
 // https://docs.swmansion.com/react-native-reanimated/docs/guides/worklets/#capturing-closure
 const ANIMATION_GYROSCOPE_VALUE = CONST.ANIMATION_GYROSCOPE_VALUE;
 
-// A phone that lies still keeps reporting readings below this (in rad/s). Following them would redraw the screen on every frame for a shift nobody can see.
-const GYROSCOPE_NOISE_THRESHOLD = 0.02;
+// The smallest shift of the image that changes what is on screen: one screen pixel, in the units the style uses
+const MIN_VISIBLE_SHIFT = 1 / PixelRatio.get();
 
 type GyroscopeOffsetProps = {
     /** Horizontal shift of the background image */
@@ -39,6 +39,10 @@ type GyroscopeOffsetProps = {
 function GyroscopeOffset({xOffset, yOffset}: GyroscopeOffsetProps) {
     const animatedSensor = useAnimatedSensor(SensorType.GYROSCOPE);
 
+    // Where the phone's movements have taken the image so far, in full precision. Empty until the first sensor reading.
+    const preciseXOffset = useSharedValue<number | undefined>(undefined);
+    const preciseYOffset = useSharedValue<number | undefined>(undefined);
+
     /*
      * We use x and y gyroscope velocity and add it to position offset to move background based on device movements.
      * Position the phone was in while entering the screen is the initial position for background image.
@@ -46,12 +50,20 @@ function GyroscopeOffset({xOffset, yOffset}: GyroscopeOffsetProps) {
     useAnimatedReaction(
         () => animatedSensor.sensor.get(),
         ({x, y}) => {
-            if (Math.abs(x) < GYROSCOPE_NOISE_THRESHOLD && Math.abs(y) < GYROSCOPE_NOISE_THRESHOLD) {
-                return;
-            }
             // The x vs y here seems wrong but is the way to make it feel right to the user
-            xOffset.set((value) => clamp(value + y * ANIMATION_GYROSCOPE_VALUE, -IMAGE_OFFSET_X, IMAGE_OFFSET_X));
-            yOffset.set((value) => clamp(value - x * ANIMATION_GYROSCOPE_VALUE, -IMAGE_OFFSET_Y, IMAGE_OFFSET_Y));
+            const nextXOffset = clamp((preciseXOffset.get() ?? xOffset.get()) + y * ANIMATION_GYROSCOPE_VALUE, -IMAGE_OFFSET_X, IMAGE_OFFSET_X);
+            const nextYOffset = clamp((preciseYOffset.get() ?? yOffset.get()) - x * ANIMATION_GYROSCOPE_VALUE, -IMAGE_OFFSET_Y, IMAGE_OFFSET_Y);
+            preciseXOffset.set(nextXOffset);
+            preciseYOffset.set(nextYOffset);
+
+            // A phone that lies still keeps reporting tiny readings. The image follows only once it would move by a screen pixel,
+            // otherwise the whole screen is redrawn on every frame for a shift nobody can see.
+            if (Math.abs(nextXOffset - xOffset.get()) >= MIN_VISIBLE_SHIFT) {
+                xOffset.set(nextXOffset);
+            }
+            if (Math.abs(nextYOffset - yOffset.get()) >= MIN_VISIBLE_SHIFT) {
+                yOffset.set(nextYOffset);
+            }
         },
     );
 
