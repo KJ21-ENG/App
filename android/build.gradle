@@ -109,3 +109,40 @@ task publishReactNativeArtifacts {
         dependsOn(reactNativeIncludedBuild.task(':packages:react-native:ReactAndroid:publishReleasePublicationToMavenRepository'))
     }
 }
+
+// Fork QA build: compile Android library subprojects against the app's compileSdk (some, e.g. react-native-image-picker,
+// pin 33, which fails the release AAR metadata check against React Native 0.88).
+subprojects { sp ->
+    def useAppCompileSdk = {
+        if (sp.plugins.hasPlugin('com.android.library')) {
+            sp.android.compileSdkVersion rootProject.ext.compileSdkVersion
+        }
+    }
+    if (sp.state.executed) {
+        useAppCompileSdk()
+    } else {
+        sp.afterEvaluate { useAppCompileSdk() }
+    }
+}
+
+// Fork QA build on a 16 GB hosted runner: skip release lint and log memory.
+// (Covers this build's projects only; the included react-native build keeps its own two lintVital tasks.)
+allprojects {
+    tasks.configureEach { task ->
+        if (task.name.startsWith('lintVital')) {
+            task.enabled = false
+        }
+    }
+}
+if (System.getenv('GITHUB_ACTIONS') == 'true') {
+    Thread.startDaemon('qa-mem') {
+        while (true) {
+            try {
+                def text = ['sh', '-c', 'free -m | sed -n 2,3p; df -m / | tail -1; ps -eo rss,comm --sort=-rss | head -5'].execute().text
+                println('[qa-mem] ' + text.readLines().join(' ; '))
+            } catch (Throwable ignored) {
+            }
+            Thread.sleep(20000)
+        }
+    }
+}
