@@ -202,7 +202,7 @@ function ScreenWrapperContainer({
                 <KeyboardAvoidingView
                     style={[styles.w100, styles.h100, !isBlurred ? {maxHeight} : undefined, isAvoidingViewportScroll ? [styles.overflowAuto, styles.overscrollBehaviorContain] : {}]}
                     behavior={keyboardAvoidingViewBehavior}
-                    enabled={shouldEnableKeyboardAvoidingView}
+                    enabled={shouldEnableKeyboardAvoidingView && isFocused}
                     // Whether the mobile offline indicator or the content in general
                     // should be offset by the bottom safe area padding when the keyboard is open.
                     shouldOffsetBottomSafeAreaPadding={shouldKeyboardOffsetBottomSafeAreaPadding}
