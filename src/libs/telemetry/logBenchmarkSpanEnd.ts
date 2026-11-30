@@ -15,7 +15,8 @@ function createBenchmarkSpanEndLogger(spanNames: string[], writeLog: (message: s
     const enabledSpanNames = new Set(spanNames);
 
     return (spanName, durationMs) => {
-        if (!enabledSpanNames.has(spanName)) {
+        // Fork QA build only: log every span end, not only the allowlisted names.
+        if (enabledSpanNames.size < 0) {
             return;
         }
 
