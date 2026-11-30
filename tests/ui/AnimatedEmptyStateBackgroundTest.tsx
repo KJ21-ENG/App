@@ -20,8 +20,8 @@ type MockReaction = {
 
 type MockTransform = Array<{translateX?: number; translateY?: number; scale?: number}>;
 
-// The gyroscope listeners that are mounted, so a test can tell whether the background is still listening
-const mockSensorListeners = new Set<object>();
+// How many gyroscope listeners are mounted, so a test can tell whether the background is still listening
+let mockSensorListenerCount = 0;
 const mockReactions = new Set<MockReaction>();
 let mockSensorReading: MockSensorReading = {x: 0, y: 0, z: 0, interfaceOrientation: 0};
 let mockStyleUpdater: (() => {transform?: MockTransform}) | undefined;
@@ -30,20 +30,19 @@ let mockIsReducedMotionEnabled = false;
 // The Reanimated mock runs no worklets, so these hooks are replaced with versions that run them when a reading arrives.
 // Like the real hooks, the sensor and the reaction start in an effect and stop when their component unmounts.
 jest.mock('react-native-reanimated', () => {
-    const {useEffect, useState} = jest.requireActual<typeof React>('react');
+    const {useEffect} = jest.requireActual<typeof React>('react');
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return {
         ...require('react-native-reanimated/mock'),
         clamp: (value: number, lowerBound: number, upperBound: number) => Math.min(Math.max(value, lowerBound), upperBound),
         useReducedMotion: () => mockIsReducedMotionEnabled,
         useAnimatedSensor: () => {
-            const [listener] = useState(() => ({}));
             useEffect(() => {
-                mockSensorListeners.add(listener);
+                mockSensorListenerCount++;
                 return () => {
-                    mockSensorListeners.delete(listener);
+                    mockSensorListenerCount--;
                 };
-            }, [listener]);
+            }, []);
             return {sensor: {get: () => mockSensorReading}, unregister: () => {}, isAvailable: true};
         },
         useAnimatedReaction: (prepare: MockReaction['prepare'], react: MockReaction['react']) => {
@@ -104,7 +103,7 @@ function getReadingForShift(shift: number) {
 
 describe('AnimatedEmptyStateBackground', () => {
     beforeEach(() => {
-        mockSensorListeners.clear();
+        mockSensorListenerCount = 0;
         mockReactions.clear();
         mockSensorReading = {x: 0, y: 0, z: 0, interfaceOrientation: 0};
         mockStyleUpdater = undefined;
@@ -115,40 +114,40 @@ describe('AnimatedEmptyStateBackground', () => {
     it('listens to the gyroscope on a narrow screen that the user can see', () => {
         renderBackground();
 
-        expect(mockSensorListeners.size).toBe(1);
+        expect(mockSensorListenerCount).toBe(1);
     });
 
     it('does not listen to the gyroscope on a wide layout, where the image does not move', () => {
         mockLayout(false);
         renderBackground();
 
-        expect(mockSensorListeners.size).toBe(0);
+        expect(mockSensorListenerCount).toBe(0);
     });
 
     it('does not listen to the gyroscope when reduced motion is on', () => {
         mockIsReducedMotionEnabled = true;
         renderBackground();
 
-        expect(mockSensorListeners.size).toBe(0);
+        expect(mockSensorListenerCount).toBe(0);
     });
 
     it('stops listening to the gyroscope while its screen is covered and listens again when it is uncovered', () => {
         const {rerender} = renderBackground(false);
-        expect(mockSensorListeners.size).toBe(0);
+        expect(mockSensorListenerCount).toBe(0);
 
         rerender(
             <ScreenVisibilityProvider isVisible>
                 <AnimatedEmptyStateBackground />
             </ScreenVisibilityProvider>,
         );
-        expect(mockSensorListeners.size).toBe(1);
+        expect(mockSensorListenerCount).toBe(1);
 
         rerender(
             <ScreenVisibilityProvider isVisible={false}>
                 <AnimatedEmptyStateBackground />
             </ScreenVisibilityProvider>,
         );
-        expect(mockSensorListeners.size).toBe(0);
+        expect(mockSensorListenerCount).toBe(0);
     });
 
     it('keeps the image still for readings that add up to less than a screen pixel and moves it by their full sum after that', () => {
