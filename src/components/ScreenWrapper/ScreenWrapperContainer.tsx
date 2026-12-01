@@ -21,13 +21,30 @@ import CONST from '@src/CONST';
 import type {ComponentRef, ForwardedRef, ReactNode} from 'react';
 import type {StyleProp, ViewStyle} from 'react-native';
 
-import React, {useContext, useEffect, useState, useSyncExternalStore} from 'react';
+import React, {useContext, useEffect, useId, useState, useSyncExternalStore} from 'react';
 import {Keyboard, PanResponder, View} from 'react-native';
 import {KeyboardController, KeyboardEvents} from 'react-native-keyboard-controller';
 import {PickerAvoidingView} from 'react-native-picker-select';
 
 // The keyboard's visibility is read when a screen renders, not followed, so keyboard events do not re-render every mounted screen
 const skipSubscribing = () => () => {};
+
+// L3 DIAGNOSTIC LOGGING: scratch build only, never for a pull request
+const l3Screens = new Map<string, string>();
+let l3Commits = 0;
+(['keyboardWillShow', 'keyboardDidShow', 'keyboardWillHide', 'keyboardDidHide'] as const).forEach((eventName) => {
+    KeyboardEvents.addListener(eventName, (event) => {
+        const on: string[] = [];
+        l3Screens.forEach((state, key) => {
+            if (!state.startsWith('on')) {
+                return;
+            }
+            on.push(`${key}:${state}`);
+        });
+        console.warn(`[L3_KAV] kb ${eventName} h=${event.height} vis=${String(KeyboardController.isVisible())} commits=${l3Commits} mounted=${l3Screens.size} on=[${on.join(', ')}]`);
+        l3Commits = 0;
+    });
+});
 
 type ScreenWrapperContainerProps = ForwardedFSClassProps &
     React.PropsWithChildren<{
@@ -160,6 +177,7 @@ function ScreenWrapperContainer({
     const [isFollowingKeyboardAfterBlur, setIsFollowingKeyboardAfterBlur] = useState(false);
     const [prevIsFocused, setPrevIsFocused] = useState(isFocused);
     if (isFocused !== prevIsFocused) {
+        console.warn(`[L3_KAV] focus-change ${testID} ${String(prevIsFocused)}->${String(isFocused)} kbVisible=${String(isKeyboardVisible)}`);
         setPrevIsFocused(isFocused);
         setIsFollowingKeyboardAfterBlur(!isFocused && isKeyboardVisible);
     }
@@ -170,13 +188,29 @@ function ScreenWrapperContainer({
         }
         const subscription = KeyboardEvents.addListener('keyboardDidHide', (event) => {
             // A swipe that starts to dismiss the keyboard and is cancelled ends with the keyboard still open
+            console.warn(`[L3_KAV] latched-screen-didHide ${testID} h=${event.height}`);
             if (event.height !== 0) {
                 return;
             }
             setIsFollowingKeyboardAfterBlur(false);
         });
         return () => subscription.remove();
-    }, [isFollowingKeyboardAfterBlur]);
+    }, [isFollowingKeyboardAfterBlur, testID]);
+
+    const l3Id = useId();
+    const l3IsEnabled = shouldEnableKeyboardAvoidingView && (isFocused || isFollowingKeyboardAfterBlur);
+    useEffect(() => {
+        const key = `${testID}${l3Id}`;
+        const state = `${l3IsEnabled ? 'on' : 'off'}(want=${String(shouldEnableKeyboardAvoidingView)} focused=${String(isFocused)} latched=${String(isFollowingKeyboardAfterBlur)})`;
+        l3Screens.set(key, state);
+        console.warn(`[L3_KAV] screen ${key} ${state} kbVisible=${String(KeyboardController.isVisible())}`);
+        return () => {
+            l3Screens.delete(key);
+        };
+    }, [testID, l3Id, l3IsEnabled, shouldEnableKeyboardAvoidingView, isFocused, isFollowingKeyboardAfterBlur]);
+    useEffect(() => {
+        l3Commits++;
+    });
 
     const [keyboardDismissPanResponder] = useState(
         () =>
