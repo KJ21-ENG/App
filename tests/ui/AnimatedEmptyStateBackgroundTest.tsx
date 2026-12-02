@@ -32,6 +32,9 @@ let mockSensorReading: MockSensorReading = {x: 0, y: 0, z: 0, interfaceOrientati
 let mockStyleUpdater: (() => {transform?: MockTransform}) | undefined;
 let mockIsReducedMotionEnabled = false;
 
+// Whether the background counts the frames between readings, as it does on web, where Chrome reads the gyroscope less often than once per frame
+let mockShouldCountElapsedFrames = false;
+
 // The Reanimated mock runs no worklets, so these hooks are replaced with versions that run them when a reading arrives.
 // Like the real hooks, the sensor and the reaction start in an effect and stop when their component unmounts,
 // and a shared value keeps its value across renders.
@@ -82,6 +85,16 @@ jest.mock('react-native-reanimated', () => {
         },
     };
 });
+
+jest.mock('@pages/inbox/report/gyroscopeSettings', () => ({
+    __esModule: true,
+    default: {
+        sensorConfig: {},
+        get shouldCountElapsedFrames() {
+            return mockShouldCountElapsedFrames;
+        },
+    },
+}));
 
 jest.mock('@hooks/useResponsiveLayout', () => jest.fn());
 const mockedUseResponsiveLayout = jest.mocked(useResponsiveLayout);
@@ -134,7 +147,12 @@ describe('AnimatedEmptyStateBackground', () => {
         mockSensorReading = {x: 0, y: 0, z: 0, interfaceOrientation: 0};
         mockStyleUpdater = undefined;
         mockIsReducedMotionEnabled = false;
+        mockShouldCountElapsedFrames = false;
         mockLayout(true);
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
     });
 
     it('listens to the gyroscope on a narrow screen that the user can see', () => {
@@ -304,5 +322,35 @@ describe('AnimatedEmptyStateBackground', () => {
         // Then the image moves on from where it was, because the new listener starts from the kept position and not from the middle
         expect(transform?.at(0)?.translateX).toBeCloseTo(7 * ONE_PIXEL);
         expect(transform?.at(1)?.translateY).toBeCloseTo(7 * ONE_PIXEL);
+    });
+
+    it('on web, moves the image as far for a reading that comes after several frames as for a reading on every frame', () => {
+        // Given web, where Chrome gives fewer readings than frames, and a clock the test controls
+        mockShouldCountElapsedFrames = true;
+        let now = 1000;
+        jest.spyOn(performance, 'now').mockImplementation(() => now);
+        renderBackground();
+        const reading = getReadingForShift(ONE_PIXEL);
+
+        // When the first reading arrives
+        let transform = receiveReading(-reading, reading);
+
+        // Then it counts for one frame, because there is no earlier reading to measure from
+        expect(transform?.at(0)?.translateX).toBeCloseTo(ONE_PIXEL);
+
+        // When the next reading arrives 200 ms later, the gap between readings when Chrome reads 5 times a second
+        now += 200;
+        transform = receiveReading(-reading, reading);
+
+        // Then it counts for the 12 frames since the previous one, so the image moves as far as if a reading had come on every frame
+        expect(transform?.at(0)?.translateX).toBeCloseTo(13 * ONE_PIXEL);
+        expect(transform?.at(1)?.translateY).toBeCloseTo(13 * ONE_PIXEL);
+
+        // When a reading arrives after a 2-second pause, for example after the browser tab was in the background
+        now += 2000;
+        transform = receiveReading(-reading, reading);
+
+        // Then it counts for no more than 12 frames, so the pause does not throw the image to its limit
+        expect(transform?.at(0)?.translateX).toBeCloseTo(25 * ONE_PIXEL);
     });
 });
