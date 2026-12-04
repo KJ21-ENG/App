@@ -130,11 +130,12 @@ jobs:
       # check-changed covers new files, compile regressions and lost caching against the base.
       # CI=false with GITHUB_BASE_REF=<base sha>: Git.getMainBranchCommitHash then resolves origin/<base sha>
       # (created above) with merge-base instead of a --depth=1 fetch, which would make this clone shallow.
+      # The runner resets GITHUB_* variables set under env:, so GITHUB_BASE_REF is set in the shell.
       - name: Run React Compiler Compliance Check
-        run: npm run react-compiler-compliance-check check-changed
+        run: GITHUB_BASE_REF="$BASE" npm run react-compiler-compliance-check check-changed
         env:
           CI: false
-          GITHUB_BASE_REF: ${{ steps.base.outputs.base }}
+          BASE: ${{ steps.base.outputs.base }}
 
   knip:
     name: Compare knip issues against main
