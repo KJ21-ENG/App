@@ -26,7 +26,6 @@ import ONYXKEYS from '@src/ONYXKEYS';
 import ROUTES from '@src/ROUTES';
 import INPUT_IDS from '@src/types/form/IssueNewExpensifyCardForm';
 import type * as OnyxTypes from '@src/types/onyx';
-import type {CardLimitType} from '@src/types/onyx/Card';
 import KeyboardUtils from '@src/utils/keyboard';
 
 import type {OnyxEntry} from 'react-native-onyx';
@@ -200,7 +199,11 @@ function LimitTypeStep({policy, stepNames, startStepIndex}: LimitTypeStepProps) 
                     defaultValue={defaultType}
                     items={data}
                     onValueChange={(value) => {
-                        setTypeSelected(value as CardLimitType);
+                        const limitType = Object.values(CONST.EXPENSIFY_CARD.LIMIT_TYPES).find((type) => type === value);
+                        if (!limitType) {
+                            return;
+                        }
+                        setTypeSelected(limitType);
                     }}
                     shouldShowModal={false}
                     addBottomSafeAreaPadding={false}

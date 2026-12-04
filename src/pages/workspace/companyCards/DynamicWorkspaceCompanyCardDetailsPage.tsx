@@ -78,6 +78,8 @@ type DynamicWorkspaceCompanyCardDetailsPageProps = PlatformStackScreenProps<Sett
 function DynamicWorkspaceCompanyCardDetailsPage({route}: DynamicWorkspaceCompanyCardDetailsPageProps) {
     const {policyID, feed, cardID} = route.params;
     const backPath = useDynamicBackPath(DYNAMIC_ROUTES.WORKSPACE_COMPANY_CARD_DETAILS.path);
+    // The route encodes a CompanyCardFeedWithDomainID into this param, so decoding gives that feed back. There is no runtime check for the feed format.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
     const feedName = decodeURIComponent(feed) as CompanyCardFeedWithDomainID;
     const bank = getCompanyCardFeed(feedName);
 

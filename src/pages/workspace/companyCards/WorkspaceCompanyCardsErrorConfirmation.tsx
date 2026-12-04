@@ -48,6 +48,8 @@ function WorkspaceCompanyCardsErrorConfirmation({policyID, newFeed, errorMessage
         }
         const {cardList, ...cards} = cardsList ?? {};
         const cardIDs = Object.keys(cards);
+        // getCompanyFeeds drops Expensify Card feeds at runtime, but its return type still keys by every card feed.
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
         const feedToOpen = (Object.keys(companyFeeds) as CompanyCardFeedWithDomainID[]).find(
             (feed) => feed !== newFeed && companyFeeds[feed]?.pendingAction !== CONST.RED_BRICK_ROAD_PENDING_ACTION.DELETE,
         );

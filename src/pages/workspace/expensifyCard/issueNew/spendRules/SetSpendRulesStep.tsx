@@ -135,7 +135,11 @@ function SetSpendRulesStep({policyID, stepNames, startStepIndex}: SetSpendRulesS
         }
 
         setSpendRuleErrorMessage('');
-        setIssueNewCardData(policyID, {spendRuleOption: option as ValueOf<typeof CONST.EXPENSIFY_CARD.SPEND_RULE_OPTION>});
+        const selectedOption = Object.values(CONST.EXPENSIFY_CARD.SPEND_RULE_OPTION).find((spendRuleOptionValue) => spendRuleOptionValue === option);
+        if (!selectedOption) {
+            return;
+        }
+        setIssueNewCardData(policyID, {spendRuleOption: selectedOption});
     };
 
     const handleSelectRestrictionAction = (action: ValueOf<typeof CONST.SPEND_RULES.ACTION> | null) => {

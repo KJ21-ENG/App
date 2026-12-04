@@ -24,6 +24,7 @@ import ToggleSettingOptionRow from '@pages/workspace/workflows/ToggleSettingsOpt
 import CONST from '@src/CONST';
 import ROUTES from '@src/ROUTES';
 import type {CardFeedWithNumber} from '@src/types/onyx/CardFeeds';
+import ObjectUtils from '@src/types/utils/ObjectUtils';
 
 import {View} from 'react-native';
 
@@ -44,9 +45,9 @@ function DualEntryExportPage({policy}: WithPolicyConnectionsProps) {
     const companyCardAccountID = dualentryConfig?.export?.creditCardAccountID;
     const companyCardAccount = dualentryData?.accounts?.find((account) => account.id === companyCardAccountID);
     const exportToMultipleAccounts = dualentryConfig?.export?.exportToMultipleAccounts ?? false;
-    const cardProgramsUsingCustomAccountsCount = Object.keys(dualentryConfig?.export?.cardProgramAccounts ?? {}).filter(
-        (cardFeed) => findMatchingCards(cardFeeds ?? {}, cardLists, cardFeed as CardFeedWithNumber).length > 0,
-    ).length;
+    const cardProgramAccounts = dualentryConfig?.export?.cardProgramAccounts;
+    const cardProgramFeeds: CardFeedWithNumber[] = cardProgramAccounts ? ObjectUtils.typedKeys(cardProgramAccounts) : [];
+    const cardProgramsUsingCustomAccountsCount = cardProgramFeeds.filter((cardFeed) => findMatchingCards(cardFeeds ?? {}, cardLists, cardFeed).length > 0).length;
     const cardProgramsOfflineFeedbackKeys = Object.values(cardFeeds ?? {}).map((program) => `${CONST.DUALENTRY_CONFIG.CARD_PROGRAM_ACCOUNT_PREFIX}${program.feed}`);
     const cardsUsingCustomAccountsCount = getCardsUsingCustomExportCount(cardFeeds ?? {}, cardLists, CONST.COMPANY_CARDS.EXPORT_CARD_TYPES.NVP_DUALENTRY_EXPORT_ACCOUNT);
     const hasActiveCards = findMatchingCards(cardFeeds ?? {}, cardLists).length > 0;

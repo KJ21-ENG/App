@@ -1,6 +1,5 @@
 import type {ListItem} from '@components/SelectionList/types';
 import SelectionScreen from '@components/SelectionScreen';
-import type {SelectorType} from '@components/SelectionScreen';
 
 import useDynamicBackPath from '@hooks/useDynamicBackPath';
 import useLocalize from '@hooks/useLocalize';
@@ -98,7 +97,13 @@ function DynamicQuickbooksDesktopOutOfPocketExpenseEntitySelectPage({policy}: Wi
             displayName="DynamicQuickbooksDesktopOutOfPocketExpenseEntitySelectPage"
             data={filteredData}
             onBackButtonPress={goBack}
-            onSelectRow={(selection: SelectorType) => selectExportEntity(selection as MenuItem)}
+            onSelectRow={(selection) => {
+                // SelectionScreen types the selected row by its value only, so read the full row (with its accounts) from the list data
+                const row = filteredData.find((item) => item.value === selection.value);
+                if (row) {
+                    selectExportEntity(row);
+                }
+            }}
             shouldSingleExecuteRowSelect
             initiallyFocusedOptionKey={data.find((mode) => mode.isSelected)?.keyForList}
             title="workspace.accounting.exportAs"

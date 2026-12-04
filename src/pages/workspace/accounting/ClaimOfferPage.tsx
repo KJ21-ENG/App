@@ -21,6 +21,7 @@ import {getConnectedIntegration} from '@libs/PolicyUtils';
 
 import type {SettingsNavigatorParamList} from '@navigation/types';
 
+import NotFoundPage from '@pages/ErrorPage/NotFoundPage';
 import AccessOrNotFoundWrapper from '@pages/workspace/AccessOrNotFoundWrapper';
 import type {WithPolicyConnectionsProps} from '@pages/workspace/withPolicyConnections';
 import withPolicyConnections from '@pages/workspace/withPolicyConnections';
@@ -106,7 +107,12 @@ function ClaimOfferPage({route, policy}: ClaimOfferPageProps) {
         Navigation.dismissModal();
     }, [isConnectedToIntegration]);
 
-    const config = integrationConfig[integration as IntegrationType];
+    // The integration comes from the URL, so it can be any string
+    if (integration !== CONST.POLICY.CONNECTIONS.NAME.XERO && integration !== CONST.POLICY.RECEIPT_PARTNERS.NAME.UBER) {
+        return <NotFoundPage />;
+    }
+
+    const config = integrationConfig[integration];
 
     const handleClaimOffer = () => {
         if (!config.claimOfferLink) {
@@ -148,7 +154,6 @@ function ClaimOfferPage({route, policy}: ClaimOfferPageProps) {
             // Connections shows offers whether or not their feature is on, so only the write access check applies
             policyFeature={CONST.POLICY.POLICY_FEATURE.MORE_FEATURES}
             policyFeatureAccess={CONST.POLICY.POLICY_FEATURE_ACCESS.WRITE}
-            shouldBeBlocked={!config}
         >
             <ScreenWrapper
                 includeSafeAreaPaddingBottom

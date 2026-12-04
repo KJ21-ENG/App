@@ -69,6 +69,8 @@ function DynamicWorkspaceConfirmationPage() {
             backTo: '',
             policyID,
             currency: params.currency,
+            // On native the avatar is an image result rather than a File, but the create-workspace action only accepts the File type.
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
             file: params.avatarFile as File,
             routeToNavigateAfterCreate: routeToNavigate,
             activePolicy,

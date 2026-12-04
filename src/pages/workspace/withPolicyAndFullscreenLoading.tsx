@@ -45,6 +45,8 @@ function WithPolicyAndFullscreenLoadingImpl<TProps extends WithPolicyAndFullscre
 
     return (
         <WrappedComponent
+            // TypeScript cannot prove that the rest props plus the injected props make up TProps.
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
             {...(rest as unknown as TProps)}
             isLoadingReportData={isLoadingReportData}
             policy={policy}

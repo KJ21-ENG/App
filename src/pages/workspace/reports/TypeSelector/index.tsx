@@ -14,7 +14,6 @@ import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 import type {Route} from '@src/ROUTES';
 import {authTokenTypeSelector} from '@src/selectors/Session';
-import type {PolicyReportFieldType} from '@src/types/onyx/Policy';
 
 import type {ComponentRef, ForwardedRef} from 'react';
 import type {View} from 'react-native';
@@ -34,6 +33,7 @@ type TypeSelectorProps = Pick<MenuItemBaseProps, 'label' | 'rightLabel' | 'error
 function TypeSelector({value, label = '', rightLabel, errorText = '', route, ref}: TypeSelectorProps) {
     const {translate} = useLocalize();
     const [session] = useOnyx(ONYXKEYS.SESSION, {selector: authTokenTypeSelector});
+    const reportFieldType = Object.values(CONST.REPORT_FIELD_TYPES).find((type) => type === value);
 
     return (
         <MenuItem.Root
@@ -43,7 +43,7 @@ function TypeSelector({value, label = '', rightLabel, errorText = '', route, ref
         >
             <MenuItemField.Row
                 name={label}
-                value={value ? Str.recapitalize(translate(getReportFieldTypeTranslationKey(value as PolicyReportFieldType))) : ''}
+                value={reportFieldType ? Str.recapitalize(translate(getReportFieldTypeTranslationKey(reportFieldType))) : ''}
             >
                 {!value && !errorText && !!rightLabel && <MenuItem.RightLabel>{rightLabel}</MenuItem.RightLabel>}
                 {!!errorText && <MenuItem.BrickRoadIndicator status={CONST.BRICK_ROAD_INDICATOR_STATUS.ERROR} />}

@@ -1,7 +1,6 @@
 import {ModalActions} from '@components/Modal/Global/ModalContext';
 import type {ListItem} from '@components/SelectionList/types';
 import SelectionScreen from '@components/SelectionScreen';
-import type {SelectorType} from '@components/SelectionScreen';
 
 import useConfirmModal from '@hooks/useConfirmModal';
 import useDynamicBackPath from '@hooks/useDynamicBackPath';
@@ -109,8 +108,8 @@ function DynamicNetSuiteExportExpensesDestinationSelectPage({policy}: WithPolicy
             displayName="DynamicNetSuiteExportExpensesDestinationSelectPage"
             title="workspace.accounting.exportAs"
             data={data}
-            onSelectRow={(selection: SelectorType) => {
-                selectDestination(selection as MenuListItem);
+            onSelectRow={(selection) => {
+                selectDestination(selection);
             }}
             initiallyFocusedOptionKey={data.find((mode) => mode.isSelected)?.keyForList}
             policyID={policyID}
