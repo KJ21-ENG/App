@@ -1,0 +1,335 @@
+# Fork CI for the final cleanup. Installed in KJ21-ENG/App at .github/workflows/seatbelt-final-ci.yml, with
+# seatbelt-final-ci.mjs at ops/seatbelt-final-ci/seatbelt-final-ci.mjs on the same ref.
+# It runs, on one exact commit, the checks Expensify/App runs on a pull request (lint.yml, oxfmt.yml, knip.yml,
+# typecheck.yml, react-compiler-compliance.yml, cspell.yml, test.yml as of 2026-12-04), plus a per-target count of
+# @typescript-eslint/no-unsafe-type-assertion. No secrets are used. Each check uses the candidate's own
+# .github/actions/composite/setupNode, which on GitHub-hosted runners caches node_modules and ~/.npm.
+# The comparison base is the merge base of the commit with Expensify/App main (upstream tests the PR merge commit
+# against its base; we test the exact pushed head, as v2 did).
+name: Seatbelt final CI
+run-name: seatbelt-final ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Exact commit to test (40 hex characters), already pushed to this fork
+        required: true
+        type: string
+      targets:
+        description: 'JSON object {"path": expected rule count}, normally 0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_URL: https://github.com/Expensify/App.git
+  SHA: ${{ inputs.sha }}
+
+jobs:
+  validate:
+    name: Validate inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check sha
+        run: '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "sha must be a full 40-character commit id"; exit 1; }'
+
+  lint:
+    name: Oxlint check
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+        with:
+          WORKSPACES: '["server/victory-chart-renderer", "web/cloudflare-worker"]'
+      - name: Lint JavaScript and TypeScript with Oxlint
+        run: npm run lint -- --shards=4
+
+  oxfmt:
+    name: Oxfmt check
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+      - name: Verify there's no Oxfmt diff
+        run: |
+          npm run fmt
+          if ! git diff --name-only --exit-code; then
+            echo 'Error: Oxfmt diff detected! Run `npm run fmt` and commit the changes.'
+            exit 1
+          fi
+
+  typecheck:
+    name: TypeScript Checks
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+        with:
+          WORKSPACES: '["server/victory-chart-renderer", "web/cloudflare-worker"]'
+      - name: Comparison base
+        id: base
+        run: &base |
+          # Blobs and the base come from Expensify/App; the commit's own blobs are already local.
+          git remote set-url origin "$UPSTREAM_URL"
+          git fetch --no-tags --filter=blob:none origin main
+          BASE="$(git merge-base HEAD FETCH_HEAD)"
+          git update-ref "refs/remotes/origin/$BASE" "$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "Comparison base: $BASE"
+      - name: Type check with TypeScript
+        run: npm run typecheck
+        env:
+          CI: true
+      - name: Check for new JavaScript files
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: |
+          count_new_js=$(git diff --name-only --diff-filter=A "$BASE" HEAD -- 'src/*.js' '__mocks__/*.js' '.storybook/*.js' 'assets/*.js' 'config/*.js' 'jest/*.js' 'scripts/*.js' 'tests/*.js' '.github/libs/*.js' '.github/scripts/*.js' ':!src/libs/SearchParser/*.js' ':!config/babel/*.js' | wc -l)
+          if [ "$count_new_js" -gt "0" ]; then
+            echo "ERROR: Found new JavaScript files in the project; use TypeScript instead."
+            exit 1
+          fi
+
+  react-compiler:
+    name: React Compiler Compliance
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+      - name: Comparison base
+        id: base
+        run: *base
+      # check-changed covers new files, compile regressions and lost caching against the base.
+      # CI=false with GITHUB_BASE_REF=<base sha>: Git.getMainBranchCommitHash then resolves origin/<base sha>
+      # (created above) with merge-base instead of a --depth=1 fetch, which would make this clone shallow.
+      - name: Run React Compiler Compliance Check
+        run: npm run react-compiler-compliance-check check-changed
+        env:
+          CI: false
+          GITHUB_BASE_REF: ${{ steps.base.outputs.base }}
+
+  knip:
+    name: Compare knip issues against main
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+        with:
+          WORKSPACES: '["server/victory-chart-renderer", "web/cloudflare-worker"]'
+      - name: Comparison base
+        id: base
+        run: *base
+      - name: Run knip on PR
+        run: KNIP=true npx knip --reporter json --no-exit-code > /tmp/knip-pr.json
+      - name: Checkout base
+        run: git checkout "${{ steps.base.outputs.base }}"
+      - name: Run knip on base
+        run: KNIP=true npx knip --reporter json --no-exit-code > /tmp/knip-main.json
+      - name: Restore candidate
+        run: git checkout "$SHA"
+      - name: Compare reports
+        run: npx bun ./scripts/compareKnipReports.ts --mainPath=/tmp/knip-main.json --prPath=/tmp/knip-pr.json
+
+  cspell:
+    name: Spell check
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+      - name: Comparison base
+        id: base
+        run: *base
+      # Upstream lists the PR's files from the API and drops paths starting with ".".
+      - name: Get changed files
+        id: changed-files
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: |
+          git diff --name-only --no-renames --diff-filter=ACMRT "$BASE" HEAD | grep -v '^\.' > changed-files.txt || true
+          echo "count=$(wc -l < changed-files.txt)" >> "$GITHUB_OUTPUT"
+      - name: Spell check
+        if: steps.changed-files.outputs.count != '0'
+        run: xargs -d '\n' -a changed-files.txt npm run spell-changed --
+
+  jest:
+    name: test (job ${{ matrix.chunk }})
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: true
+      NODE_OPTIONS: '--experimental-vm-modules --max-old-space-size=8192'
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Trusted helper
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .seatbelt-trusted
+          sparse-checkout: ops/seatbelt-final-ci
+          persist-credentials: false
+      - name: Move helper out of the workspace
+        run: cp .seatbelt-trusted/ops/seatbelt-final-ci/seatbelt-final-ci.mjs "$RUNNER_TEMP/" && rm -rf .seatbelt-trusted
+      - uses: ./.github/actions/composite/setupNode
+      - name: Comparison base
+        id: base
+        run: *base
+      # Upstream runs every test when a path in .github/fullTestRunPaths.yml changed, else only tests that
+      # import a changed file (--changedSince against the base).
+      - name: Check for changes that need a full run
+        id: fullRun
+        run: echo "any=$(node "$RUNNER_TEMP/seatbelt-final-ci.mjs" fullrun "${{ steps.base.outputs.base }}")" >> "$GITHUB_OUTPUT"
+      - name: Jest tests
+        run: npm test -- --silent --shard=${{ matrix.chunk }}/${{ strategy.job-total }} --maxWorkers=3 ${{ steps.fullRun.outputs.any != 'true' && format('--changedSince={0} --passWithNoTests', steps.base.outputs.base) || '' }}
+      - name: Jest tests that read files instead of importing them
+        if: steps.fullRun.outputs.any != 'true' && matrix.chunk == 1
+        run: git grep -lE "['\"](node:)?(fs|fs/promises|child_process)['\"]" -- tests/unit tests/ui tests/actions tests/navigation | xargs -r npm test -- --silent
+
+  storybook:
+    name: Storybook tests
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+      - name: Storybook run
+        run: npm run storybook -- --smoke-test --ci
+
+  counts:
+    name: Target counts
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - name: Trusted helper
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .seatbelt-trusted
+          sparse-checkout: ops/seatbelt-final-ci
+          persist-credentials: false
+      - name: Move helper out of the workspace
+        run: cp .seatbelt-trusted/ops/seatbelt-final-ci/seatbelt-final-ci.mjs "$RUNNER_TEMP/" && rm -rf .seatbelt-trusted
+      - name: Validate targets
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: node "$RUNNER_TEMP/seatbelt-final-ci.mjs" targets "$TARGETS" > "$RUNNER_TEMP/targets.txt"
+      - uses: ./.github/actions/composite/setupNode
+        with:
+          WORKSPACES: '["server/victory-chart-renderer", "web/cloudflare-worker"]'
+      # Why this command: Expensify's own count is what scripts/lint/processors/Seatbelt.ts writes into
+      # oxlint.seatbelt.tsv, the number of ERROR messages per file and rule after oxlint and the earlier processors.
+      # SEATBELT_DISABLE=1 makes seatbelt pass those messages through unchanged and write nothing, and
+      # --format=json prints them all. Exit 1 only means lint errors were found; above 1 is a crash.
+      - name: Count the rule per target
+        env:
+          TARGETS: ${{ inputs.targets }}
+          SEATBELT_DISABLE: '1'
+        run: |
+          mapfile -t files < "$RUNNER_TEMP/targets.txt"
+          set +e
+          npm run --silent lint -- --format=json "${files[@]}" > "$RUNNER_TEMP/lint.json"
+          status=$?
+          set -e
+          if [ "$status" -gt 1 ]; then echo "lint crashed with exit $status"; exit 1; fi
+          node "$RUNNER_TEMP/seatbelt-final-ci.mjs" counts "$TARGETS" "$RUNNER_TEMP/lint.json" "$RUNNER_TEMP/counts.json"
+      - name: Upload counts
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: seatbelt-final-counts
+          path: ${{ runner.temp }}/counts.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  result:
+    name: Seatbelt final result
+    needs: [validate, lint, oxfmt, typecheck, react-compiler, knip, cspell, jest, storybook, counts]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trusted helper
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: trusted
+          sparse-checkout: ops/seatbelt-final-ci
+          persist-credentials: false
+      - name: Download counts
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: seatbelt-final-counts
+          path: ${{ runner.temp }}/counts
+      - name: Collect result
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node trusted/ops/seatbelt-final-ci/seatbelt-final-ci.mjs result "$RUNNER_TEMP/counts/counts.json" "$NEEDS_JSON" "$SHA" "$RUNNER_TEMP/result.json"
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: seatbelt-final-result
+          path: ${{ runner.temp }}/result.json
+          if-no-files-found: error
+          retention-days: 7
