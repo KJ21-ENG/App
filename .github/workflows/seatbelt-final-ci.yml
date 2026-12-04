@@ -1,11 +1,20 @@
 # Fork CI for the final cleanup. Installed in KJ21-ENG/App at .github/workflows/seatbelt-final-ci.yml, with
 # seatbelt-final-ci.mjs at ops/seatbelt-final-ci/seatbelt-final-ci.mjs on the same ref.
-# It runs, on one exact commit, the checks Expensify/App runs on a pull request (lint.yml, oxfmt.yml, knip.yml,
-# typecheck.yml, react-compiler-compliance.yml, cspell.yml, test.yml as of 2026-12-04), plus a per-target count of
-# @typescript-eslint/no-unsafe-type-assertion. No secrets are used. Each check uses the candidate's own
-# .github/actions/composite/setupNode, which on GitHub-hosted runners caches node_modules and ~/.npm.
-# The comparison base is the merge base of the commit with Expensify/App main (upstream tests the PR merge commit
-# against its base; we test the exact pushed head, as v2 did).
+# It runs, on one exact commit, the cheap checks Expensify/App runs on a pull request that changes src/ or tests/
+# TypeScript (as of 2026-12-04): lint.yml, oxfmt.yml, typecheck.yml, react-compiler-compliance.yml, knip.yml,
+# cspell.yml, test.yml (Jest in 16 shards, as upstream, and Storybook), bunTests.yml, unused-styles.yml and
+# checkValidateCodeTerminology.yml, plus a per-target count of @typescript-eslint/no-unsafe-type-assertion checked
+# against a control file with a known non-zero count. An optional job builds the web app (staging API through the
+# web proxy) and uploads dist/ as the web-build artifact, for QA videos from a hosted build.
+# Not mirrored: reassurePerformanceTests.yml (too heavy for the fork's runners); native builds (testBuild.yml,
+# buildAndroid/buildIOS, verifyHybridApp.yml); checks gated on paths these PRs do not touch (.sh, .svg, docs/,
+# ios/, android/, patches/, .github/, scripts/, SearchParser, web/cloudflare-worker, Mobile-Expensify); bot and
+# checklist workflows (authorChecklist, reviewerChecklist, cla, verifySignedCommits: prechecks.mjs checks
+# signatures); Codecov upload and the Jest cache.
+# Differences: upstream tests the PR merge commit (head merged into main); this tests the exact pushed head, and
+# the comparison base for changed-file checks is the merge base of the head with Expensify/App main. It runs on
+# GitHub-hosted ubuntu-latest runners, not Blacksmith, so timings differ. No secrets are used. Each check uses the
+# candidate's own .github/actions/composite/setupNode, which caches node_modules and ~/.npm.
 name: Seatbelt final CI
 run-name: seatbelt-final ${{ inputs.sha }}
 
@@ -20,6 +29,21 @@ on:
         description: 'JSON object {"path": expected rule count}, normally 0'
         required: true
         type: string
+      control_path:
+        description: A file that is not a target and has a known non-zero rule count; the counts job fails if it reads 0
+        required: false
+        default: src/libs/ReportActionsUtils.ts
+        type: string
+      build_web:
+        description: Also build the web app (staging API through the web proxy) and upload dist/ as web-build
+        required: false
+        default: false
+        type: boolean
+
+# Two runs of the same sha queue one after the other instead of overlapping.
+concurrency:
+  group: seatbelt-final-${{ inputs.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -205,7 +229,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chunk: [1, 2, 3, 4, 5, 6, 7, 8]
+        chunk: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
@@ -270,10 +294,11 @@ jobs:
           persist-credentials: false
       - name: Move helper out of the workspace
         run: cp .seatbelt-trusted/ops/seatbelt-final-ci/seatbelt-final-ci.mjs "$RUNNER_TEMP/" && rm -rf .seatbelt-trusted
-      - name: Validate targets
+      - name: Validate targets and the control file
         env:
           TARGETS: ${{ inputs.targets }}
-        run: node "$RUNNER_TEMP/seatbelt-final-ci.mjs" targets "$TARGETS" > "$RUNNER_TEMP/targets.txt"
+          CONTROL: ${{ inputs.control_path }}
+        run: node "$RUNNER_TEMP/seatbelt-final-ci.mjs" targets "$TARGETS" "$CONTROL" > "$RUNNER_TEMP/targets.txt"
       - uses: ./.github/actions/composite/setupNode
         with:
           WORKSPACES: '["server/victory-chart-renderer", "web/cloudflare-worker"]'
@@ -281,9 +306,11 @@ jobs:
       # oxlint.seatbelt.tsv, the number of ERROR messages per file and rule after oxlint and the earlier processors.
       # SEATBELT_DISABLE=1 makes seatbelt pass those messages through unchanged and write nothing, and
       # --format=json prints them all. Exit 1 only means lint errors were found; above 1 is a crash.
+      # targets.txt ends with the control file, linted in the same run; the helper fails if it reads 0.
       - name: Count the rule per target
         env:
           TARGETS: ${{ inputs.targets }}
+          CONTROL: ${{ inputs.control_path }}
           SEATBELT_DISABLE: '1'
         run: |
           mapfile -t files < "$RUNNER_TEMP/targets.txt"
@@ -292,7 +319,7 @@ jobs:
           status=$?
           set -e
           if [ "$status" -gt 1 ]; then echo "lint crashed with exit $status"; exit 1; fi
-          node "$RUNNER_TEMP/seatbelt-final-ci.mjs" counts "$TARGETS" "$RUNNER_TEMP/lint.json" "$RUNNER_TEMP/counts.json"
+          node "$RUNNER_TEMP/seatbelt-final-ci.mjs" counts "$TARGETS" "$CONTROL" "$RUNNER_TEMP/lint.json" "$RUNNER_TEMP/counts.json"
       - name: Upload counts
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -302,9 +329,90 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  bun-tests:
+    name: Bun tests
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+        with:
+          WORKSPACES: '["server/victory-chart-renderer", "web/cloudflare-worker"]'
+      - name: Run Bun tests
+        run: npm run test:bun
+      - name: Build victory-chart-renderer Linux x64 binary
+        run: npm run server:vcr:build:linux
+      - name: Smoke-test compiled victory-chart-renderer binary
+        run: ./server/victory-chart-renderer/dist/victory-chart-renderer-linux-x64 --chart-xml "$(cat server/victory-chart-renderer/tests/fixtures/top-categories-6.xml)" --out /tmp/vcr-smoke.png && test -s /tmp/vcr-smoke.png
+
+  unused-styles:
+    name: Check for unused styles
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+      - name: Run unused style searcher
+        run: npx bun scripts/findUnusedStyles.ts
+
+  validate-code-terminology:
+    name: Check validateCode terminology
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - name: Check validateCode terminology
+        run: ./scripts/checkValidateCodeTerminology.sh
+
+  # Same build as our local QA hosting: .env.staging with USE_WEB_PROXY=true as .env.adhoc, built with ENV=adhoc
+  # (without ENV, rsbuild loads .env.production). Upstream's build-adhoc also combines source maps, skipped here.
+  build-web:
+    name: Web build
+    needs: validate
+    if: inputs.build_web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/composite/setupNode
+      - name: Create .env.adhoc from .env.staging with the web proxy on
+        run: |
+          sed -e 's/^USE_WEB_PROXY=.*/USE_WEB_PROXY=true/' .env.staging > .env.adhoc
+          grep -qx 'USE_WEB_PROXY=true' .env.adhoc || echo 'USE_WEB_PROXY=true' >> .env.adhoc
+      - name: Build web
+        run: npx rsbuild build --config config/rsbuild/rsbuild.config.ts
+        env:
+          ENV: adhoc
+          STANDALONE_NEW_DOT: 'true'
+          NODE_OPTIONS: '--max-old-space-size=12288'
+      - name: Check the build uses the web proxy
+        run: grep -qho 'USE_WEB_PROXY:"true"' dist/*.js || { echo 'dist/ does not set USE_WEB_PROXY to true'; exit 1; }
+      - name: Upload web build
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: web-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   result:
     name: Seatbelt final result
-    needs: [validate, lint, oxfmt, typecheck, react-compiler, knip, cspell, jest, storybook, counts]
+    needs: [validate, lint, oxfmt, typecheck, react-compiler, knip, cspell, jest, storybook, bun-tests, unused-styles, validate-code-terminology, counts, build-web]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
