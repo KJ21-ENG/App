@@ -5,13 +5,15 @@ import type {View} from 'react-native';
 
 import type {AccountingActionsContextType, AccountingStateContextType} from './types';
 
-const popoverAnchorRefsInitialValue = [
-    ...CONST.POLICY.CONNECTIONS.ACCOUNTING_CONNECTION_NAMES,
-    CONST.POLICY.CONNECTIONS.ACCOUNTING_INTEGRATION_ALIASES.INTUIT_ENTERPRISE_SUITE,
-].reduce<Record<string, RefObject<ComponentRef<typeof View> | null>>>((acc, key) => {
-    acc[key] = {current: null};
-    return acc;
-}, {});
+const emptyPopoverAnchorRefs: Record<string, RefObject<ComponentRef<typeof View> | null>> = {};
+
+const popoverAnchorRefsInitialValue = [...CONST.POLICY.CONNECTIONS.ACCOUNTING_CONNECTION_NAMES, CONST.POLICY.CONNECTIONS.ACCOUNTING_INTEGRATION_ALIASES.INTUIT_ENTERPRISE_SUITE].reduce(
+    (acc, key) => {
+        acc[key] = {current: null};
+        return acc;
+    },
+    emptyPopoverAnchorRefs,
+);
 
 const defaultAccountingStateContextValue: AccountingStateContextType = {
     activeIntegration: undefined,
