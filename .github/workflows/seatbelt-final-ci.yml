@@ -121,8 +121,18 @@ jobs:
           git update-ref "refs/remotes/origin/$BASE" "$BASE"
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "Comparison base: $BASE"
+      # The TypeScript 7 check builds every project at once; on a 16 GB GitHub runner it was killed mid-check twice
+      # (runner shutdown with tsc running), so add swap first. The check itself is unchanged.
+      - name: Add swap for the type check
+        run: |
+          sudo swapoff -a
+          sudo fallocate -l 12G /mnt/seatbelt-swap
+          sudo chmod 600 /mnt/seatbelt-swap
+          sudo mkswap /mnt/seatbelt-swap
+          sudo swapon /mnt/seatbelt-swap
+          free -m
       - name: Type check with TypeScript
-        run: npm run typecheck
+        run: npm run typecheck; status=$?; free -m; exit $status
         env:
           CI: true
       - name: Check for new JavaScript files
