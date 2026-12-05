@@ -20,7 +20,8 @@ import SkeletonViewRect from './SkeletonViewRect';
 function Skeleton({children, width, height, style, backgroundColor, foregroundColor, shouldAnimate = true, speed = DEFAULT_SPEED_SECONDS, testID}: SkeletonProps) {
     const styles = useThemeStyles();
     const isReducedMotionEnabled = Accessibility.useReducedMotion();
-    const isAnimating = shouldAnimate && !isReducedMotionEnabled && speed > 0 && Number.isFinite(speed);
+    // Scratch diagnostic: skeletons never animate.
+    const isAnimating = false && shouldAnimate && !isReducedMotionEnabled && speed > 0 && Number.isFinite(speed);
     const context = {backgroundColor, foregroundColor, isForegroundLayer: false};
 
     return (
