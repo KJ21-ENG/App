@@ -5,7 +5,8 @@
 # cspell.yml, test.yml (Jest in 16 shards, as upstream, and Storybook), bunTests.yml, unused-styles.yml and
 # checkValidateCodeTerminology.yml, plus a per-target count of @typescript-eslint/no-unsafe-type-assertion checked
 # against a control file with a known non-zero count. An optional job builds the web app (staging API through the
-# web proxy) and uploads dist/ as the web-build artifact, for QA videos from a hosted build.
+# web proxy) and uploads dist/ as the web-build artifact, for QA videos from a hosted build. With counts_only, only
+# validate, counts and result run: the per-target counts and flagged lines, for planning on an unchanged base.
 # Not mirrored: reassurePerformanceTests.yml (too heavy for the fork's runners); native builds (testBuild.yml,
 # buildAndroid/buildIOS, verifyHybridApp.yml); checks gated on paths these PRs do not touch (.sh, .svg, docs/,
 # ios/, android/, patches/, .github/, scripts/, SearchParser, web/cloudflare-worker, Mobile-Expensify); bot and
@@ -39,6 +40,11 @@ on:
         required: false
         default: false
         type: boolean
+      counts_only:
+        description: Run only the target counts (with each flagged line) and the result; skip every other job
+        required: false
+        default: false
+        type: boolean
 
 # Two runs of the same sha queue one after the other instead of overlapping.
 concurrency:
@@ -64,6 +70,7 @@ jobs:
   lint:
     name: Oxlint check
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -80,6 +87,7 @@ jobs:
   oxfmt:
     name: Oxfmt check
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -99,6 +107,7 @@ jobs:
   typecheck:
     name: TypeScript Checks
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -148,6 +157,7 @@ jobs:
   react-compiler:
     name: React Compiler Compliance
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -174,6 +184,7 @@ jobs:
   knip:
     name: Compare knip issues against main
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -203,6 +214,7 @@ jobs:
   cspell:
     name: Spell check
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -231,6 +243,7 @@ jobs:
   jest:
     name: test (job ${{ matrix.chunk }})
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -274,6 +287,7 @@ jobs:
   storybook:
     name: Storybook tests
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -342,6 +356,7 @@ jobs:
   bun-tests:
     name: Bun tests
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -364,6 +379,7 @@ jobs:
   unused-styles:
     name: Check for unused styles
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -378,6 +394,7 @@ jobs:
   validate-code-terminology:
     name: Check validateCode terminology
     needs: validate
+    if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -393,7 +410,7 @@ jobs:
   build-web:
     name: Web build
     needs: validate
-    if: inputs.build_web
+    if: inputs.build_web && !inputs.counts_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -445,6 +462,7 @@ jobs:
       - name: Collect result
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          COUNTS_ONLY: ${{ inputs.counts_only }}
         run: node trusted/ops/seatbelt-final-ci/seatbelt-final-ci.mjs result "$RUNNER_TEMP/counts/counts.json" "$NEEDS_JSON" "$SHA" "$RUNNER_TEMP/result.json"
       - name: Upload result
         if: always()

@@ -5,14 +5,17 @@
 //   fullrun <base>                                 print true when a changed path matches .github/fullTestRunPaths.yml
 //   counts <targets-json> <control> <lint.json> <out.json>
 //                                                  per-target rule counts from the lint JSON report; exit 1 if any is
-//                                                  high, the report has no messages, or the control file reads 0
+//                                                  high, the report has no messages, or the control file reads 0;
+//                                                  counts.json also lists each target's flagged {line, column}
 //   result <counts.json> <needs-json> <sha> <out>  final result.json with every job's outcome; exit 1 unless all passed
+//                                                  (with COUNTS_ONLY=true only validate and counts must pass)
 import {spawnSync} from 'node:child_process';
 import {existsSync, lstatSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {matchesGlob, relative, resolve} from 'node:path';
 
 const RULE = '@typescript-eslint/no-unsafe-type-assertion';
 const OPTIONAL_JOBS = new Set(['build-web']); // skipped unless its input asks for it
+const COUNTS_ONLY_JOBS = new Set(['validate', 'counts']); // the only jobs a counts_only run runs
 const SAFE_PATH = /^[A-Za-z0-9_@()[\]. +-]+(\/[A-Za-z0-9_@()[\]. +-]+)*$/;
 
 function checkFile(path, label) {
@@ -54,14 +57,19 @@ function fullRun(base) {
 // writes nothing; counting ERROR messages with this ruleID per file gives the number seatbelt would record.
 // A file with no messages counts 0, so a broken report would pass every target: the report must have messages and
 // the control file, linted in the same run with a known non-zero count, must not read 0.
+// Each message also carries its line and column, so the same pass lists where the rule fired in each file.
 function counts(paths, report) {
     const out = Object.fromEntries(paths.map((p) => [p, 0]));
+    const lines = Object.fromEntries(paths.map((p) => [p, []]));
     for (const m of report.messages) {
         if (m.ruleID !== RULE || m.severity !== 2) continue;
         const rel = relative(process.cwd(), m.filePath).split('\\').join('/');
-        if (rel in out) out[rel] += 1;
+        if (!(rel in out)) continue;
+        out[rel] += 1;
+        lines[rel].push({line: m.line, column: m.column});
     }
-    return out;
+    for (const l of Object.values(lines)) l.sort((a, b) => a.line - b.line || a.column - b.column);
+    return {counts: out, lines};
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -77,11 +85,12 @@ try {
         const report = JSON.parse(readFileSync(rest[2], 'utf8'));
         if (!Array.isArray(report.messages)) throw new Error('lint report has no messages array');
         if (!report.messages.length) throw new Error('lint report has no messages at all; the lint run or its JSON output is broken');
-        const all = counts([...Object.keys(targets), control], report);
+        const {counts: all, lines} = counts([...Object.keys(targets), control], report);
         const controlCount = all[control];
         delete all[control];
+        delete lines[control];
         const over = Object.entries(targets).filter(([p, n]) => all[p] > n).map(([p, n]) => ({path: p, expected: n, actual: all[p]}));
-        writeFileSync(rest[3], JSON.stringify({counts: all, expected: targets, over, control: {path: control, count: controlCount}}));
+        writeFileSync(rest[3], JSON.stringify({counts: all, expected: targets, over, control: {path: control, count: controlCount}, lines}));
         for (const [p, n] of Object.entries(all)) console.log(`${n <= targets[p] ? 'ok  ' : 'HIGH'} ${p}: ${n} (expected <= ${targets[p]})`);
         console.log(`${controlCount > 0 ? 'ok  ' : 'ZERO'} control ${control}: ${controlCount} (must be > 0)`);
         if (controlCount === 0) console.error(`control ${control} read 0: the count is broken, or the file has no casts left (pass another control_path)`);
@@ -90,8 +99,10 @@ try {
         const needs = JSON.parse(rest[1]);
         const c = existsSync(rest[0]) ? JSON.parse(readFileSync(rest[0], 'utf8')) : null;
         const jobs = Object.fromEntries(Object.entries(needs).map(([name, v]) => [name, v.result]));
-        const ok = c !== null && c.over.length === 0 && c.control?.count > 0 && Object.entries(jobs).every(([name, r]) => r === 'success' || (OPTIONAL_JOBS.has(name) && r === 'skipped'));
-        const result = {sha: rest[2], ok, jobs, counts: c?.counts ?? null, expected: c?.expected ?? null, over: c?.over ?? null, control: c?.control ?? null,
+        const countsOnly = process.env.COUNTS_ONLY === 'true';
+        const optional = (name) => OPTIONAL_JOBS.has(name) || (countsOnly && !COUNTS_ONLY_JOBS.has(name));
+        const ok = c !== null && c.over.length === 0 && c.control?.count > 0 && Object.entries(jobs).every(([name, r]) => r === 'success' || (optional(name) && r === 'skipped'));
+        const result = {sha: rest[2], ok, countsOnly, jobs, counts: c?.counts ?? null, expected: c?.expected ?? null, over: c?.over ?? null, control: c?.control ?? null, lines: c?.lines ?? null,
             run: {repository: process.env.GITHUB_REPOSITORY, id: Number(process.env.GITHUB_RUN_ID), attempt: Number(process.env.GITHUB_RUN_ATTEMPT)}};
         writeFileSync(rest[3], JSON.stringify(result, null, 1));
         console.log(JSON.stringify(result, null, 1));
