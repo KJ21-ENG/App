@@ -29,6 +29,14 @@ function patternToRegex(pattern: string): RegExp {
     return new RegExp(regexStr);
 }
 
+let oldRouteRegexes: Array<[string, RegExp]> | undefined;
+
+/** The `oldRoutes` patterns with their RegExps, compiled on first use instead of on every navigation. */
+function getOldRouteRegexes(): Array<[string, RegExp]> {
+    oldRouteRegexes ??= Object.keys(oldRoutes).map((pattern): [string, RegExp] => [pattern, patternToRegex(pattern)]);
+    return oldRouteRegexes;
+}
+
 /**
  * Maps an old route path to its corresponding new route based on the `oldRoutes` map.
  * It finds the best matching pattern (with wildcard `*` support) and replaces the matched
@@ -54,9 +62,7 @@ function getMatchingNewRoute(path: string) {
     let bestRegex: RegExp | undefined;
     let maxLength = -1;
 
-    for (const pattern of Object.keys(oldRoutes)) {
-        const regex = patternToRegex(pattern);
-
+    for (const [pattern, regex] of getOldRouteRegexes()) {
         if (regex.test(pathOnly) && pattern.length > maxLength) {
             bestMatch = pattern;
             bestRegex = regex;
