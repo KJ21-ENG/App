@@ -30,6 +30,8 @@ function createBenchmarkSpanEndLogger(spanNames: string[], writeLog: (message: s
 }
 
 const enabledBenchmarkSpanNames = new Set(parseBenchmarkSpanNames(configuredSpanNames));
+// Fork benchmark: log the report-open span started by an Inbox row press.
+enabledBenchmarkSpanNames.add('OptionRowLHN');
 const logBenchmarkSpanEnd = createBenchmarkSpanEndLogger([...enabledBenchmarkSpanNames], writeBenchmarkLog);
 
 function isBenchmarkSpanEnabled(spanName: string): boolean {
