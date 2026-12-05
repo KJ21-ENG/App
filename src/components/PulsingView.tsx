@@ -40,17 +40,9 @@ type PulsingViewProps = {
 function startPulse(opacity: SharedValue<number>, minOpacity: number) {
     'worklet';
 
-    opacity.set(
-        withRepeat(
-            withSequence(
-                withTiming(minOpacity, {duration: FADE_OUT_DURATION, easing: EASING_OUT}),
-                withTiming(1, {duration: FADE_IN_DURATION, easing: EASING_IN}),
-                withDelay(PAUSE_DURATION, withTiming(1, {duration: 0})),
-            ),
-            -1,
-            false,
-        ),
-    );
+    // Scratch diagnostic: no repeating pulse.
+    cancelAnimation(opacity);
+    opacity.set(1);
 }
 
 function stopPulse(opacity: SharedValue<number>) {
