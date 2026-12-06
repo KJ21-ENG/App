@@ -30,6 +30,9 @@ function createBenchmarkSpanEndLogger(spanNames: string[], writeLog: (message: s
 }
 
 const enabledBenchmarkSpanNames = new Set(parseBenchmarkSpanNames(configuredSpanNames));
+for (const name of ['ManualScanProcessAndNavigate', 'ManualConfirmationMount', 'ManualConfirmationListReady', 'ManualConfirmationReceiptLoad']) {
+    enabledBenchmarkSpanNames.add(name);
+}
 const logBenchmarkSpanEnd = createBenchmarkSpanEndLogger([...enabledBenchmarkSpanNames], writeBenchmarkLog);
 
 function isBenchmarkSpanEnabled(spanName: string): boolean {

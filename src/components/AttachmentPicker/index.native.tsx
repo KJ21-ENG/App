@@ -39,6 +39,7 @@ import type {CapturedPhoto} from './AttachmentCamera';
 import type AttachmentPickerProps from './types';
 
 import AttachmentCamera from './AttachmentCamera';
+import {markGalleryBenchmark, markGalleryResult} from './galleryHeaderBenchmark';
 
 /** Gives the popover a frame to finish dismissing on iOS. Launching immediately would close the gallery/camera along with it. */
 const MODAL_DISMISS_DELAY_MS = 200;
@@ -262,6 +263,7 @@ function AttachmentPicker({
     const showImagePicker = useCallback(
         (imagePickerFunc: (options: CameraOptions, callback: Callback) => Promise<ImagePickerResponse>): Promise<Asset[] | void> =>
             new Promise((resolve, reject) => {
+                markGalleryBenchmark('picker-open');
                 imagePickerFunc(getImagePickerOptions(type, fileLimit), (response: ImagePickerResponse) => {
                     if (response.didCancel) {
                         // When the user cancelled resolve with no attachment
@@ -285,7 +287,11 @@ function AttachmentPicker({
                         return resolve();
                     }
 
-                    processPickedAssetsSequentially(assets, showGeneralAlert, translate).then(resolve).catch(reject);
+                    markGalleryResult(assets.map((asset) => asset.fileSize));
+                    processPickedAssetsSequentially(assets, showGeneralAlert, translate).then((result) => {
+                        markGalleryBenchmark('format-processing-complete', {count: result?.length ?? 0});
+                        resolve(result);
+                    }).catch(reject);
                 });
             }),
         [fileLimit, showGeneralAlert, translate, type],
