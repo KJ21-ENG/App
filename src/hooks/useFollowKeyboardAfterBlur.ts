@@ -21,6 +21,9 @@ function useFollowKeyboardAfterBlur(isFocused: boolean): boolean {
             }
             setIsFollowingKeyboardAfterBlur(false);
         });
+        if (!KeyboardController.isVisible()) {
+            setIsFollowingKeyboardAfterBlur(false);
+        }
         return () => subscription.remove();
     }, [isFollowingKeyboardAfterBlur]);
 
