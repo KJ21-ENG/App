@@ -115,7 +115,7 @@ function BigNumberPad({numberPressed, longPressHandlerStateChanged = () => {}, i
                                 enableHapticFeedback
                                 style={[styles.flex1, marginLeft]}
                                 onLongPress={() => handleLongPress(column)}
-                                onPress={() => numberPressed(column)}
+                                onPress={() => numberPressedRef.current(column)}
                                 onPressIn={ControlSelection.block}
                                 onPressOut={() => {
                                     ControlSelection.unblock();
