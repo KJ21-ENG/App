@@ -5,6 +5,7 @@ import type {LayoutChangeEvent} from 'react-native';
 import {useState, useSyncExternalStore} from 'react';
 import {AccessibilityInfo, AppState} from 'react-native';
 
+import {markForeground, startForegroundWindow} from './foregroundBenchmark';
 import isScreenReaderEnabled from './isScreenReaderEnabled';
 import moveAccessibilityFocus from './moveAccessibilityFocus';
 
@@ -36,6 +37,7 @@ function makeWarmCache<T>(
                 }
                 warmed = true;
                 apply(value);
+                markForeground(label + 'QuerySettled');
             })
             .catch((error: unknown) => {
                 Log.warn(`[Accessibility] Failed to warm ${label} cache`, {error});
@@ -92,6 +94,7 @@ function subscribeScreenReader(callback: () => void) {
     screenReaderSubscribers.add(callback);
     if (!screenReaderListenerHandle) {
         screenReaderListenerHandle = AccessibilityInfo.addEventListener('screenReaderChanged', (enabled) => {
+            markForeground('nativeScreenReaderEvent.' + String(enabled));
             noteScreenReaderEventValue(enabled);
             for (const cb of screenReaderSubscribers) {
                 cb();
@@ -209,15 +212,19 @@ appStateSubscription = AppState.addEventListener('change', (status) => {
     }
     wasBackgroundedSinceLastActive = false;
     // refresh() invalidates `warmed` synchronously — notify so reactive consumers re-read during the in-flight window.
+    startForegroundWindow(getScreenReaderState(), screenReaderSubscribers.size, reduceMotionSubscribers.size);
     const settled = Promise.all([refreshScreenReaderWarm(), refreshReduceMotionWarm()]);
+    markForeground('invalidated.' + getScreenReaderState());
     for (const cb of screenReaderSubscribers) {
         cb();
     }
     for (const cb of reduceMotionSubscribers) {
         cb();
     }
+    markForeground('initialBroadcastDone');
     settled
         .then(() => {
+            markForeground('settled.' + getScreenReaderState());
             // Re-notify unconditionally: `warmed` flips back true even when value unchanged.
             for (const cb of screenReaderSubscribers) {
                 cb();
@@ -225,6 +232,7 @@ appStateSubscription = AppState.addEventListener('change', (status) => {
             for (const cb of reduceMotionSubscribers) {
                 cb();
             }
+            markForeground('settledBroadcastDone');
         })
         .catch((error: unknown) => {
             Log.warn('[Accessibility] AppState refresh notify threw', {error});

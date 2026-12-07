@@ -7,6 +7,7 @@ import useStyleUtils from '@hooks/useStyleUtils';
 import useThemeStyles from '@hooks/useThemeStyles';
 
 import Accessibility from '@libs/Accessibility';
+import {useForegroundCommit, useForegroundRenderStart} from '@libs/Accessibility/foregroundBenchmark';
 import HapticFeedback from '@libs/HapticFeedback';
 import type {Shortcut} from '@libs/KeyboardShortcut';
 import mergeRefs from '@libs/mergeRefs';
@@ -66,6 +67,7 @@ function GenericPressable({
     sentryLabel,
     ...rest
 }: BaseGenericPressableProps) {
+    const qaStart = useForegroundRenderStart();
     const styles = useThemeStyles();
     const StyleUtils = useStyleUtils();
     const {isExecuting, singleExecution} = useSingleExecution();
@@ -217,7 +219,7 @@ function GenericPressable({
         }
     };
 
-    return (
+    const qaOutput = (
         <Pressable
             hitSlop={shouldUseAutoHitSlop ? hitSlop : undefined}
             onLayout={shouldUseAutoHitSlop ? onLayout : undefined}
@@ -277,6 +279,8 @@ function GenericPressable({
             {(state) => (typeof children === 'function' ? children({...state, isScreenReaderActive, hovered: state.hovered || isHovered, isDisabled}) : children)}
         </Pressable>
     );
+    useForegroundCommit(qaStart, screenReaderState, routeKey, !!(routeKey && focusIdentifier));
+    return qaOutput;
 }
 
 export default GenericPressable;
