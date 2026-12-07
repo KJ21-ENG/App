@@ -21,6 +21,8 @@ import {
 } from '@libs/MoneyRequestUtils';
 import shouldIgnoreSelectionWhenUpdatedManually from '@libs/shouldIgnoreSelectionWhenUpdatedManually';
 
+import {beginKeypadPress, useKeypadCommit} from '@libs/telemetry/keypadBenchmark';
+
 import CONST from '@src/CONST';
 
 import type {ComponentRef, ForwardedRef} from 'react';
@@ -226,6 +228,7 @@ function NumberWithSymbolForm({
     const textInput = useRef<BaseTextInputRef | null>(null);
     const numberRef = useRef<string | undefined>(undefined);
     const [currentNumber, setCurrentNumber] = useState(typeof number === 'string' ? number : '');
+    useKeypadCommit(currentNumber);
 
     const [shouldUpdateSelection, setShouldUpdateSelection] = useState(true);
 
@@ -383,6 +386,7 @@ function NumberWithSymbolForm({
      * Validate new number with decimal number regex up to 6 digits and 2 decimal digit to enable Next button
      */
     const updateValueNumberPad = (key: string) => {
+        beginKeypadPress(key);
         if (shouldUpdateSelection && !isTextInputFocused(textInput)) {
             textInput.current?.focus();
         }

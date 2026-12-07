@@ -10,6 +10,8 @@ import useThemeStyles from '@hooks/useThemeStyles';
 import castToSentryLabel from '@libs/castToSentryLabel';
 import HapticFeedback from '@libs/HapticFeedback';
 
+import {useKeypadRenderCount} from '@libs/telemetry/keypadBenchmark';
+
 import CONST from '@src/CONST';
 
 import type {GestureResponderEvent, StyleProp, ViewStyle} from 'react-native';
@@ -57,6 +59,7 @@ function Button({
     hitSlop,
     accessibilityHasPopup,
 }: ButtonProps) {
+    useKeypadRenderCount(testID);
     const theme = useTheme();
     const styles = useThemeStyles();
     const StyleUtils = useStyleUtils();
