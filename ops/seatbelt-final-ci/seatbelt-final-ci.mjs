@@ -3,6 +3,8 @@
 // replaces it. Node built-ins only.
 //   targets <targets-json> <control>               validate targets and the control file, print one path per line
 //   fullrun <base>                                 print true when a changed path matches .github/fullTestRunPaths.yml
+//   ghactions <base>                               print true when a changed path matches the pull_request paths of
+//                                                  .github/workflows/validateGithubActions.yml
 //   counts <targets-json> <control> <lint.json> <out.json>
 //                                                  per-target rule counts from the lint JSON report; exit 1 if any is
 //                                                  high, the report has no messages, or the control file reads 0;
@@ -42,13 +44,36 @@ function parseTargets(text) {
     return value;
 }
 
-function fullRun(base) {
+function changedPaths(base) {
     const r = spawnSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], {encoding: 'utf8'});
     if (r.status !== 0) throw new Error('git diff failed');
-    const changed = r.stdout.split('\0').filter(Boolean);
+    return r.stdout.split('\0').filter(Boolean);
+}
+
+function fullRun(base) {
+    const changed = changedPaths(base);
     const globs = [...readFileSync('.github/fullTestRunPaths.yml', 'utf8').matchAll(/^\s*-\s*['"]?([^'"#\n]+?)['"]?\s*$/gm)].map((m) => m[1]);
     if (!globs.length) throw new Error('no globs in .github/fullTestRunPaths.yml');
     return changed.some((file) => globs.some((g) => matchesGlob(file, g)));
+}
+
+// GitHub path filter syntax: * is any run of characters but /, ** any run including /, and **/ also matches no
+// folder. Unlike matchesGlob, * and ** also match names that start with a dot, as GitHub's filter does.
+function filterRegex(glob) {
+    if (/[!?+[\]]/.test(glob)) throw new Error(`unsupported path filter: ${glob}`);
+    const body = glob.split(/(\*\*\/|\*\*|\*)/).map((part) => ({'**/': '(?:.*/)?', '**': '.*', '*': '[^/]*'})[part] ?? part.replace(/[.^$()|{}\\]/g, '\\$&')).join('');
+    return new RegExp(`^${body}$`);
+}
+
+// Upstream runs validateGithubActions.yml (rebuild the JavaScript actions, fail on a diff) only when a pull request
+// changes a path in its trigger. The paths are read from the candidate's own copy, so they follow upstream.
+function ghActions(base) {
+    const text = readFileSync('.github/workflows/validateGithubActions.yml', 'utf8');
+    const list = text.match(/^\s*paths:\s*\[([^\]\n]*)\]\s*$/m);
+    const globs = list ? list[1].split(',').map((g) => g.trim().replace(/^(['"])(.*)\1$/, '$2')).filter(Boolean) : [];
+    if (!globs.length) throw new Error('no paths: [...] list in .github/workflows/validateGithubActions.yml');
+    const regexes = globs.map(filterRegex);
+    return changedPaths(base).some((file) => regexes.some((r) => r.test(file)));
 }
 
 // Seatbelt.ts counts, per file and rule, the ERROR-severity messages that the lint pipeline produced before the
@@ -79,6 +104,8 @@ try {
         process.stdout.write(`${[...Object.keys(targets), parseControl(rest[1], targets)].join('\n')}\n`);
     } else if (cmd === 'fullrun' && rest.length === 1 && /^[0-9a-f]{40}$/.test(rest[0])) {
         process.stdout.write(`${fullRun(rest[0])}\n`);
+    } else if (cmd === 'ghactions' && rest.length === 1 && /^[0-9a-f]{40}$/.test(rest[0])) {
+        process.stdout.write(`${ghActions(rest[0])}\n`);
     } else if (cmd === 'counts' && rest.length === 4) {
         const targets = parseTargets(rest[0]);
         const control = parseControl(rest[1], targets);
@@ -108,7 +135,7 @@ try {
         console.log(JSON.stringify(result, null, 1));
         process.exitCode = ok ? 0 : 1;
     } else {
-        throw new Error('usage: targets|fullrun|counts|result');
+        throw new Error('usage: targets|fullrun|ghactions|counts|result');
     }
 } catch (error) {
     console.error(error.message);

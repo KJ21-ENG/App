@@ -2,14 +2,15 @@
 # seatbelt-final-ci.mjs at ops/seatbelt-final-ci/seatbelt-final-ci.mjs on the same ref.
 # It runs, on one exact commit, the cheap checks Expensify/App runs on a pull request that changes src/ or tests/
 # TypeScript (as of 2026-12-04): lint.yml, oxfmt.yml, typecheck.yml, react-compiler-compliance.yml, knip.yml,
-# cspell.yml, test.yml (Jest in 16 shards, as upstream, and Storybook), bunTests.yml, unused-styles.yml and
-# checkValidateCodeTerminology.yml, plus a per-target count of @typescript-eslint/no-unsafe-type-assertion checked
+# cspell.yml, test.yml (Jest in 16 shards, as upstream, and Storybook), bunTests.yml, unused-styles.yml,
+# checkValidateCodeTerminology.yml and validateGithubActions.yml (only when the head changes a path in that
+# workflow's trigger, as upstream; otherwise the job passes without building), plus a per-target count of @typescript-eslint/no-unsafe-type-assertion checked
 # against a control file with a known non-zero count. An optional job builds the web app (staging API through the
 # web proxy) and uploads dist/ as the web-build artifact, for QA videos from a hosted build. With counts_only, only
 # validate, counts and result run: the per-target counts and flagged lines, for planning on an unchanged base.
 # Not mirrored: reassurePerformanceTests.yml (too heavy for the fork's runners); native builds (testBuild.yml,
 # buildAndroid/buildIOS, verifyHybridApp.yml); checks gated on paths these PRs do not touch (.sh, .svg, docs/,
-# ios/, android/, patches/, .github/, scripts/, SearchParser, web/cloudflare-worker, Mobile-Expensify); bot and
+# ios/, android/, patches/, SearchParser, web/cloudflare-worker, Mobile-Expensify); bot and
 # checklist workflows (authorChecklist, reviewerChecklist, cla, verifySignedCommits: prechecks.mjs checks
 # signatures); Codecov upload and the Jest cache.
 # Differences: upstream tests the PR merge commit (head merged into main); this tests the exact pushed head, and
@@ -405,6 +406,53 @@ jobs:
       - name: Check validateCode terminology
         run: ./scripts/checkValidateCodeTerminology.sh
 
+  # validateGithubActions.yml: rebuild the JavaScript actions with the head's own `npm run gh-actions-build` (its
+  # setupNode gives the .nvmrc Node and the root packages, which include bun and the bundler) and fail on any diff in
+  # the committed bundles. Upstream runs it only for paths in that workflow's trigger; the helper reads them from
+  # the head's copy. With no such path the job still runs, skips the build and passes, so a full run needs it green.
+  gh-actions:
+    name: Validate GitHub Actions
+    needs: validate
+    if: ${{ !inputs.counts_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Trusted helper
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .seatbelt-trusted
+          sparse-checkout: ops/seatbelt-final-ci
+          persist-credentials: false
+      - name: Move helper out of the workspace
+        run: cp .seatbelt-trusted/ops/seatbelt-final-ci/seatbelt-final-ci.mjs "$RUNNER_TEMP/" && rm -rf .seatbelt-trusted
+      - name: Comparison base
+        id: base
+        run: *base
+      # A failing helper fails this step (the assignment carries its exit status), so a broken check never skips.
+      - name: Check for changes in the upstream trigger paths
+        id: paths
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: |
+          any="$(node "$RUNNER_TEMP/seatbelt-final-ci.mjs" ghactions "$BASE")"
+          echo "any=$any" >> "$GITHUB_OUTPUT"
+          echo "Changes in validateGithubActions.yml paths: $any"
+      - uses: ./.github/actions/composite/setupNode
+        if: steps.paths.outputs.any == 'true'
+      - name: Verify Javascript Action Builds
+        if: steps.paths.outputs.any == 'true'
+        run: ./.github/scripts/verifyActions.sh
+      - name: No path in the trigger changed
+        if: steps.paths.outputs.any != 'true'
+        run: echo "No change in validateGithubActions.yml paths; upstream would not run it, so the rebuild is skipped."
+
   # Same build as our local QA hosting: .env.staging with USE_WEB_PROXY=true as .env.adhoc, built with ENV=adhoc
   # (without ENV, rsbuild loads .env.production). Upstream's build-adhoc also combines source maps, skipped here.
   build-web:
@@ -441,7 +489,7 @@ jobs:
 
   result:
     name: Seatbelt final result
-    needs: [validate, lint, oxfmt, typecheck, react-compiler, knip, cspell, jest, storybook, bun-tests, unused-styles, validate-code-terminology, counts, build-web]
+    needs: [validate, lint, oxfmt, typecheck, react-compiler, knip, cspell, jest, storybook, bun-tests, unused-styles, validate-code-terminology, gh-actions, counts, build-web]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
