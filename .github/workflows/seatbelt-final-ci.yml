@@ -83,7 +83,7 @@ jobs:
         with:
           WORKSPACES: '["server/victory-chart-renderer", "web/cloudflare-worker"]'
       - name: Lint JavaScript and TypeScript with Oxlint
-        run: npm run lint -- --shards=4
+        run: npm run lint -- --shards=2
 
   oxfmt:
     name: Oxfmt check
