@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import com.expensify.chat.bootsplash.BootSplash
@@ -20,6 +21,8 @@ class MainActivity : ReactActivity() {
     companion object {
         private const val APP_START_TIME_PREFERENCES = "AppStartTime"
     }
+
+    private val qaJsSampler = QaJsSampler(this)
 
     /**
      * Returns the name of the main component registered from JavaScript. This is used to schedule
@@ -120,5 +123,15 @@ class MainActivity : ReactActivity() {
 
     override fun onStart() {
         super.onStart()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        qaJsSampler.observe(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onDestroy() {
+        qaJsSampler.close()
+        super.onDestroy()
     }
 }

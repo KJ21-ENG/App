@@ -177,6 +177,29 @@ android {
     }
 }
 
+// Hermes reports bytecode addresses. Include this build's mapping so each address resolves to its original source.
+tasks.matching { it.name == "createBundleDevelopmentReleaseJsAndAssets" }.configureEach { bundleTask ->
+    bundleTask.doLast {
+        def mapName = "${bundleTask.bundleAssetName.get()}.map"
+        def composedMap = new File(bundleTask.jsSourceMapsDir.get().asFile, mapName)
+        def target = new File(bundleTask.jsBundleDir.get().asFile, "qa-symbols/${mapName}")
+        target.parentFile.mkdirs()
+        // Symbolication needs locations and names. Omitting source contents keeps the handset artifact smaller.
+        providers.exec {
+            commandLine "python3", "-c", """
+import json, sys
+with open(sys.argv[1], encoding='utf-8') as source:
+    mapping = json.load(source)
+compact = {key: mapping[key] for key in ('version', 'sources', 'names', 'mappings')}
+if 'sourceRoot' in mapping:
+    compact['sourceRoot'] = mapping['sourceRoot']
+with open(sys.argv[2], 'w', encoding='utf-8') as target:
+    json.dump(compact, target, separators=(',', ':'))
+""", composedMap.absolutePath, target.absolutePath
+        }.result.get().assertNormalExitValue()
+    }
+}
+
 afterEvaluate {
     // As the App is building from source, we need to make sure hermesc is built before the JS bundle is created.
     // Otherwise the release version of the app will fail to build due to missing hermesc.
