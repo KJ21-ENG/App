@@ -513,10 +513,14 @@ function readFileHeaderBase64IOS(path: string): Promise<string> {
 }
 
 /**
- * Android counterpart of `readFileHeaderBase64IOS`, streaming the file and stopping at the first chunk.
+ * Android reads a fixed range for local gallery paths. Other paths retain the existing stream reader.
  * Read errors reject, as on iOS, instead of being mistaken for "no signature found", so callers can decide what to do.
  */
 function readFileHeaderBase64Android(path: string): Promise<string> {
+    if (Platform.OS === 'android' && path.startsWith('/')) {
+        return ReactNativeBlobUtil.fs.read(path, {position: 0, length: MAGIC_BYTES_NEEDED, encoding: 'base64'});
+    }
+
     return new Promise<string>((resolve, reject) => {
         let base64Data = '';
         let isDone = false;
