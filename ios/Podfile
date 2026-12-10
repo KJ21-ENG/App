@@ -127,6 +127,9 @@ target 'NewExpensify' do
         config.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'
         config.build_settings['HEADER_SEARCH_PATHS'] ||= '$(inherited) '
         config.build_settings['HEADER_SEARCH_PATHS'] << '"${PODS_ROOT}/../../node_modules/react-native/ReactCommon/jsitooling" '
+        # Fork QA build only (React Native built from source): NitroModules' public header now imports cxxreact,
+        # whose ErrorUtils.h shim includes <jserrorhandler/ErrorUtils.h>. Appended last so existing lookups win.
+        config.build_settings['HEADER_SEARCH_PATHS'] << '"${PODS_ROOT}/../../node_modules/react-native/ReactCommon" '
       end
 
       if target.respond_to?(:product_type) and target.product_type == "com.apple.product-type.bundle"
