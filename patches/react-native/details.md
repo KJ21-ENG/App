@@ -339,3 +339,9 @@
 - E/App issue: https://github.com/Expensify/App/issues/101427
 - PR introducing patch: https://github.com/Expensify/App/pull/101739
 - Removal: drop this patch once the adopted React Native release contains `f754dbd20a` and `eb90a8d251`.
+
+### [react-native+0.88.1+040+only-dirty-yoga-on-size-change.patch](react-native+0.88.1+040+only-dirty-yoga-on-size-change.patch)
+
+- Reason: Component descriptors (`RNSScreen`, `RNSScreenStackHeaderConfig`, `ModalHostView`, `RNKCOverKeyboardView`) call `YogaLayoutableShadowNode::setSize` and `setPositionType` inside `adopt()` on every shadow-node clone. In React Native 0.88.1 both setters unconditionally call `yogaNode_.setDirty(true)` even when width, height, and positionType are unchanged, forcing a full-surface Yoga layout and pixel-grid rounding pass on every non-layout commit (scroll state updates, Reanimated frames, React commits). This backports the upstream early-return check so Yoga is only dirtied when the value actually changes.
+- Upstream PR/issue: https://github.com/facebook/react-native/pull/59101 (merged 2026-12-08, not in 0.88.1).
+- Removal: drop this patch once the adopted React Native release includes facebook/react-native#59101.
