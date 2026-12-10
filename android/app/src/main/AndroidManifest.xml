@@ -28,6 +28,9 @@
         android:theme="@style/AppTheme"
         tools:replace="android:supportsRtl">
 
+        <!-- Fork QA build only: lets the adb shell record CPU profiles of this release build. -->
+        <profileable android:shell="true" tools:targetApi="q" />
+
         <service
             android:name="com.expensify.reactnativebackgroundtask.BackgroundJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
