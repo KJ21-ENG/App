@@ -321,12 +321,9 @@ describe.each(platformCases)('actual $platform EmojiPickerMenu', ({platform, Men
         unrelatedHost.focus = unrelatedFocus;
         expect(screen.queryByTestId(`emoji-row-${natureIndex}`)).toBeNull();
         fireEvent.press(screen.getByRole('button', {name: en.emojiPicker.headers.animalsAndNature}));
-        if (platform === 'web') {
-            act(() => jest.advanceTimersByTime(CONST.ANIMATED_TRANSITION));
-        }
         expect(delivery).not.toHaveBeenCalled();
         expect(unrelatedFocus).not.toHaveBeenCalled();
-        expect(mockScrollToOffset).toHaveBeenCalledWith({offset: Math.floor(natureIndex / CONST.EMOJI_NUM_PER_ROW) * CONST.EMOJI_PICKER_HEADER_HEIGHT, animated: true});
+        expect(mockScrollToOffset).toHaveBeenCalledWith({offset: Math.floor(natureIndex / CONST.EMOJI_NUM_PER_ROW) * CONST.EMOJI_PICKER_HEADER_HEIGHT, animated: false});
 
         // When only the chosen delivery lane runs, removing layout or the delayed retry leaves its own oracle unsatisfied.
         mockHiddenHeaders.delete('animalsAndNature');
@@ -383,7 +380,7 @@ describe.each(platformCases)('actual $platform EmojiPickerMenu', ({platform, Men
         // When every bounded attempt finds no host, scheduling stops before it returns.
         fireEvent.press(screen.getByRole('button', {name: en.emojiPicker.headers.animalsAndNature}));
         act(() => jest.advanceTimersByTime(CONST.ANIMATED_TRANSITION * 4));
-        expect(schedule.mock.calls.filter(([, delay]) => delay === CONST.ANIMATED_TRANSITION)).toHaveLength(platform === 'web' ? 3 : 2);
+        expect(schedule.mock.calls.filter(([, delay]) => delay === CONST.ANIMATED_TRANSITION)).toHaveLength(2);
         expect(screen.queryByTestId(`emoji-row-${natureIndex}`)).toBeNull();
         expect(delivery).not.toHaveBeenCalled();
         expect(unrelatedFocus).not.toHaveBeenCalled();
@@ -423,9 +420,6 @@ describe.each(platformCases)('actual $platform EmojiPickerMenu', ({platform, Men
         mockFocusDescriptors.push({host: foodHost, descriptor: Object.getOwnPropertyDescriptor(foodHost, 'focus')});
         foodHost.focus = foodFocus;
         fireEvent.press(screen.getByRole('button', {name: en.emojiPicker.headers.animalsAndNature}));
-        if (platform === 'web') {
-            act(() => jest.advanceTimersByTime(CONST.ANIMATED_TRANSITION));
-        }
 
         // When the real food shortcut becomes current, remounting the stale header cannot restore its earlier request.
         fireEvent.press(screen.getByRole('button', {name: en.emojiPicker.headers.foodAndDrink}));

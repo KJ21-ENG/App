@@ -136,7 +136,7 @@ function EmojiPickerMenu({onEmojiSelected, activeEmoji, ref}: EmojiPickerMenuPro
             const calculatedOffset = Math.floor(headerIndex / CONST.EMOJI_NUM_PER_ROW) * CONST.EMOJI_PICKER_HEADER_HEIGHT;
             setSelectedHeaderIndex(headerIndex);
             pendingHeaderFocusIndexRef.current = headerIndex;
-            emojiListRef.current?.scrollToOffset({offset: calculatedOffset, animated: true});
+            emojiListRef.current?.scrollToOffset({offset: calculatedOffset, animated: false});
             scheduleHeaderFocus(headerIndex);
         },
         [emojiListRef, scheduleHeaderFocus],
