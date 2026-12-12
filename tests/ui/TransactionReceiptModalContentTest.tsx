@@ -8,6 +8,8 @@ import type useOnyx from '@hooks/useOnyx';
 
 import {replaceReceipt, setMoneyRequestReceipt} from '@libs/actions/IOU/Receipt';
 import cropOrRotateImage from '@libs/cropOrRotateImage';
+import type {CustomRNImageManipulatorResult} from '@libs/cropOrRotateImage/types';
+import fetchImage from '@libs/fetchImage';
 import Log from '@libs/Log';
 import ReceiptStorage from '@libs/ReceiptStorage';
 import type * as ReportActionsUtils from '@libs/ReportActionsUtils';
@@ -32,6 +34,7 @@ import getOnyxValue from '../utils/getOnyxValue';
 import waitForBatchedUpdatesWithAct from '../utils/waitForBatchedUpdatesWithAct';
 
 jest.mock('@libs/cropOrRotateImage', () => ({__esModule: true, default: jest.fn()}));
+jest.mock('@libs/fetchImage', () => ({__esModule: true, default: jest.fn()}));
 jest.mock('@components/ReceiptCropView', () => ({__esModule: true, default: () => null}));
 jest.mock('@libs/actions/IOU/Receipt', () => ({
     detachReceipt: jest.fn(),
@@ -221,5 +224,217 @@ describe('TransactionReceiptModalContent', () => {
         await waitFor(() => expect(replaceReceipt).toHaveBeenCalledTimes(1));
         expect(logAlertSpy).toHaveBeenCalledWith('[Receipt] rotateFailed', expect.objectContaining({reason: 'originalFallback'}));
         logAlertSpy.mockRestore();
+    });
+
+    describe('fetchImage blob URL lifecycle', () => {
+        const remoteSourceA = 'https://www.expensify.com/receipts/w_receipt_a.jpg';
+        const remoteSourceB = 'https://www.expensify.com/receipts/w_receipt_b.jpg';
+        const blobUrl1 = 'blob:https://new.expensify.com/fetched-receipt-1';
+        const blobUrl2 = 'blob:https://new.expensify.com/fetched-receipt-2';
+        const nativeFileUri = 'file:///cache/temp_image_12345.jpg';
+
+        const makeRemoteTransaction = (source: string) =>
+            createMock<Transaction>({
+                transactionID,
+                reportID,
+                receipt: {source, filename: 'w_receipt.jpg', type: CONST.IMAGE_FILE_FORMAT.JPEG, state: CONST.IOU.RECEIPT_STATE.SCAN_COMPLETE},
+            });
+
+        let revokeObjectURLSpy: jest.SpyInstance;
+
+        beforeEach(async () => {
+            revokeObjectURLSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+            await Onyx.set(`${ONYXKEYS.COLLECTION.REPORT}${reportID}`, createMock<Report>({reportID, type: CONST.REPORT.TYPE.EXPENSE}));
+            await Onyx.set(ONYXKEYS.SESSION, {accountID: 1, encryptedAuthToken: 'token-1'});
+        });
+
+        afterEach(() => {
+            revokeObjectURLSpy.mockRestore();
+        });
+
+        it('revokes the fetched blob URL when the modal unmounts', async () => {
+            jest.mocked(fetchImage).mockResolvedValueOnce(blobUrl1);
+            jest.mocked(useAllTransactions).mockReturnValue({[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`]: makeRemoteTransaction(remoteSourceA)});
+
+            const {unmount} = render(
+                <TransactionReceiptModalContent
+                    navigation={createMock<ReceiptScreenProps['navigation']>({goBack: jest.fn()})}
+                    route={{key: 'receipt', name: SCREENS.TRANSACTION_RECEIPT, params: {reportID, transactionID}}}
+                />,
+            );
+            await waitFor(() => expect(fetchImage).toHaveBeenCalledTimes(1));
+            await waitForBatchedUpdatesWithAct();
+
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+
+            unmount();
+
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl1);
+        });
+
+        it('revokes the previous fetched blob URL only after a source change replaces or clears it', async () => {
+            let resolveSecond!: (uri: string) => void;
+            const secondFetch = new Promise<string>((resolve) => {
+                resolveSecond = resolve;
+            });
+            jest.mocked(fetchImage).mockResolvedValueOnce(blobUrl1).mockReturnValueOnce(secondFetch);
+            jest.mocked(useAllTransactions).mockReturnValue({[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`]: makeRemoteTransaction(remoteSourceA)});
+
+            const {rerender, unmount} = render(
+                <TransactionReceiptModalContent
+                    navigation={createMock<ReceiptScreenProps['navigation']>({goBack: jest.fn()})}
+                    route={{key: 'receipt', name: SCREENS.TRANSACTION_RECEIPT, params: {reportID, transactionID}}}
+                />,
+            );
+            await waitFor(() => expect(fetchImage).toHaveBeenCalledTimes(1));
+            await waitForBatchedUpdatesWithAct();
+
+            jest.mocked(useAllTransactions).mockReturnValue({[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`]: makeRemoteTransaction(remoteSourceB)});
+            rerender(
+                <TransactionReceiptModalContent
+                    navigation={createMock<ReceiptScreenProps['navigation']>({goBack: jest.fn()})}
+                    route={{key: 'receipt', name: SCREENS.TRANSACTION_RECEIPT, params: {reportID, transactionID}}}
+                />,
+            );
+            await waitFor(() => expect(fetchImage).toHaveBeenCalledTimes(2));
+
+            // Prior URL stays live until replacement resolves
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+
+            resolveSecond(blobUrl2);
+            await waitFor(() => expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl1));
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+
+            // Clearing/switching to a non-auth local blob URL revokes the fetched URL without revoking the external local URL
+            const externalBlobUrl = 'blob:https://new.expensify.com/external-local-receipt';
+            jest.mocked(useAllTransactions).mockReturnValue({[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`]: makeRemoteTransaction(externalBlobUrl)});
+            rerender(
+                <TransactionReceiptModalContent
+                    navigation={createMock<ReceiptScreenProps['navigation']>({goBack: jest.fn()})}
+                    route={{key: 'receipt', name: SCREENS.TRANSACTION_RECEIPT, params: {reportID, transactionID}}}
+                />,
+            );
+            await waitFor(() => expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl2));
+
+            unmount();
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(2);
+            expect(revokeObjectURLSpy).not.toHaveBeenCalledWith(externalBlobUrl);
+        });
+
+        it('keeps the live blob URL usable during token refresh and revokes it only after the replacement lands', async () => {
+            let resolveRefresh!: (uri: string) => void;
+            const refreshFetch = new Promise<string>((resolve) => {
+                resolveRefresh = resolve;
+            });
+            jest.mocked(fetchImage).mockResolvedValueOnce(blobUrl1).mockReturnValueOnce(refreshFetch);
+            jest.mocked(cropOrRotateImage).mockResolvedValueOnce({uri: manipulatedUri, width: 640, height: 480, size: 12, name: receiptName, type: CONST.IMAGE_FILE_FORMAT.JPEG});
+            jest.mocked(useAllTransactions).mockReturnValue({[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`]: makeRemoteTransaction(remoteSourceA)});
+
+            const {unmount} = render(
+                <TransactionReceiptModalContent
+                    navigation={createMock<ReceiptScreenProps['navigation']>({goBack: jest.fn()})}
+                    route={{key: 'receipt', name: SCREENS.TRANSACTION_RECEIPT, params: {reportID, transactionID}}}
+                />,
+            );
+            await waitFor(() => expect(fetchImage).toHaveBeenCalledWith(remoteSourceA, 'token-1'));
+            await waitForBatchedUpdatesWithAct();
+
+            // Simulate encryptedAuthToken refresh
+            await Onyx.set(ONYXKEYS.SESSION, {accountID: 1, encryptedAuthToken: 'token-2'});
+            await waitFor(() => expect(fetchImage).toHaveBeenCalledWith(remoteSourceA, 'token-2'));
+
+            // While refetch is in flight, blobUrl1 is NOT revoked and Rotate still reads it cleanly
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            fireEvent.press(screen.getByText('common.rotate'));
+            await waitFor(() => expect(cropOrRotateImage).toHaveBeenCalledWith(blobUrl1, expect.anything(), expect.anything()));
+            await waitForBatchedUpdatesWithAct();
+
+            // Once replacement resolves, old blobUrl1 is revoked
+            resolveRefresh(blobUrl2);
+            await waitFor(() => expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl1));
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+
+            unmount();
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl2);
+        });
+
+        it('revokes a late-resolving fetchImage blob URL immediately after unmount without updating state', async () => {
+            let resolveLate!: (uri: string) => void;
+            const pendingFetch = new Promise<string>((resolve) => {
+                resolveLate = resolve;
+            });
+            jest.mocked(fetchImage).mockReturnValueOnce(pendingFetch);
+            jest.mocked(useAllTransactions).mockReturnValue({[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`]: makeRemoteTransaction(remoteSourceA)});
+
+            const {unmount} = render(
+                <TransactionReceiptModalContent
+                    navigation={createMock<ReceiptScreenProps['navigation']>({goBack: jest.fn()})}
+                    route={{key: 'receipt', name: SCREENS.TRANSACTION_RECEIPT, params: {reportID, transactionID}}}
+                />,
+            );
+            await waitFor(() => expect(fetchImage).toHaveBeenCalledTimes(1));
+
+            unmount();
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+
+            resolveLate(blobUrl1);
+            await waitFor(() => expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl1));
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+        });
+
+        it('defers revoking the fetched blob URL on unmount until an in-flight rotate settles', async () => {
+            let resolveRotate!: (result: CustomRNImageManipulatorResult) => void;
+            const pendingRotate = new Promise<CustomRNImageManipulatorResult>((resolve) => {
+                resolveRotate = resolve;
+            });
+            jest.mocked(fetchImage).mockResolvedValueOnce(blobUrl1);
+            jest.mocked(cropOrRotateImage).mockReturnValueOnce(pendingRotate);
+            jest.mocked(useAllTransactions).mockReturnValue({[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`]: makeRemoteTransaction(remoteSourceA)});
+
+            const {unmount} = render(
+                <TransactionReceiptModalContent
+                    navigation={createMock<ReceiptScreenProps['navigation']>({goBack: jest.fn()})}
+                    route={{key: 'receipt', name: SCREENS.TRANSACTION_RECEIPT, params: {reportID, transactionID}}}
+                />,
+            );
+            await waitFor(() => expect(fetchImage).toHaveBeenCalledTimes(1));
+            await waitForBatchedUpdatesWithAct();
+
+            fireEvent.press(screen.getByText('common.rotate'));
+            await waitFor(() => expect(cropOrRotateImage).toHaveBeenCalledWith(blobUrl1, expect.anything(), expect.anything()));
+
+            unmount();
+            // Deferred while cropOrRotateImage is still reading blobUrl1
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+
+            resolveRotate({
+                uri: manipulatedUri,
+                width: 640,
+                height: 480,
+                size: 12,
+                name: receiptName,
+                type: CONST.IMAGE_FILE_FORMAT.JPEG,
+            });
+            await waitFor(() => expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl1));
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+        });
+
+        it('never passes non-blob native file:// URIs to URL.revokeObjectURL', async () => {
+            jest.mocked(fetchImage).mockResolvedValueOnce(nativeFileUri);
+            jest.mocked(useAllTransactions).mockReturnValue({[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`]: makeRemoteTransaction(remoteSourceA)});
+
+            const {unmount} = render(
+                <TransactionReceiptModalContent
+                    navigation={createMock<ReceiptScreenProps['navigation']>({goBack: jest.fn()})}
+                    route={{key: 'receipt', name: SCREENS.TRANSACTION_RECEIPT, params: {reportID, transactionID}}}
+                />,
+            );
+            await waitFor(() => expect(fetchImage).toHaveBeenCalledTimes(1));
+            await waitForBatchedUpdatesWithAct();
+
+            unmount();
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+        });
     });
 });
