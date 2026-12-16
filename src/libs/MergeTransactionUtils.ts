@@ -232,6 +232,8 @@ function getMergeableDataAndConflictFields(
 ) {
     const conflictFields: string[] = [];
     const mergeableData: Record<string, unknown> = {};
+    // The same object, typed for the field builders that read the values merged so far
+    const mergedSoFar = mergeableData as MergeTransaction;
 
     // Attendees are compared as stored, without the report-owner display fallback. The owner can only be resolved for
     // reports loaded locally, so applying it would give the two expenses different values when they sit on different reports.
@@ -289,7 +291,7 @@ function getMergeableDataAndConflictFields(
                     fieldValue: SafeString(targetValue),
                     getCurrencyDecimals,
                     translate,
-                    mergeTransaction: mergeableData,
+                    mergeTransaction: mergedSoFar,
                     searchReports,
                     // Both expenses share the report, so the merged expense stays on that report's workspace
                     destinationPolicy: targetTransactionPolicy,
@@ -331,14 +333,13 @@ function getMergeableDataAndConflictFields(
             const selectedTransaction = isTargetValueEmpty ? sourceTransaction : targetTransaction;
             const selectedFieldValue = isTargetValueEmpty ? sourceValue : targetValue;
             const selectedPolicy = isTargetValueEmpty ? sourceTransactionPolicy : targetTransactionPolicy;
-            // A field's value is not typed per field, so the builder is given the type that holds the value of any field
-            const updatedValues = getMergeFieldUpdatedValues<MergeFieldKey>({
+            const updatedValues = getMergeFieldUpdatedValues({
                 transaction: selectedTransaction,
                 field,
-                fieldValue: selectedFieldValue,
+                fieldValue: selectedFieldValue as MergeTransaction[typeof field],
                 getCurrencyDecimals,
                 translate,
-                mergeTransaction: mergeableData,
+                mergeTransaction: mergedSoFar,
                 searchReports,
                 policy: selectedPolicy,
                 // Nothing conflicts, so the merged expense stays on the report it is already on
@@ -765,8 +766,7 @@ type GetMergeFieldUpdatedValuesParams<K extends MergeFieldKey> = {
     fieldValue: MergeTransaction[K];
     getCurrencyDecimals: CurrencyListActionsContextType['getCurrencyDecimals'];
     translate: LocaleContextProps['translate'];
-    /** The merged values chosen so far, which can be only part of a merge transaction */
-    mergeTransaction?: Partial<MergeTransaction>;
+    mergeTransaction?: OnyxEntry<MergeTransaction>;
     searchReports?: Array<OnyxEntry<Report>>;
     policy?: OnyxEntry<Policy>;
 

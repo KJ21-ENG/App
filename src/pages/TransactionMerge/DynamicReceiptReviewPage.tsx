@@ -52,7 +52,8 @@ function DynamicReceiptReviewPage({route}: DynamicReceiptReviewPageProps) {
     };
 
     const handleContinue = () => {
-        if (!mergeTransaction?.receipt) {
+        // The merge needs both expenses, and one can be removed from Onyx while this page is open
+        if (!mergeTransaction?.receipt || !targetTransaction || !sourceTransaction) {
             return;
         }
 

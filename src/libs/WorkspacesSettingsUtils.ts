@@ -8,7 +8,6 @@ import type {Policy, ReportAttributesDerivedValue} from '@src/types/onyx';
 import type {OnyxEntry} from 'react-native-onyx';
 import type {ValueOf} from 'type-fest';
 
-import {isRecord} from './ObjectUtils';
 import {getConnectionExporters, isPolicyAdmin, isPolicyApprover, isPolicyAuditor} from './PolicyUtils';
 
 type BrickRoad = ValueOf<typeof CONST.BRICK_ROAD_INDICATOR_STATUS> | undefined;
@@ -64,11 +63,8 @@ function getOwnershipChecksDisplayText(
     let buttonText;
 
     const changeOwner = policy?.errorFields?.changeOwner;
-    // The ownership checks store these two errors' details as objects, not as the messages the errorFields type describes
-    const subscriptionDetails: unknown = changeOwner?.subscription;
-    const ownerOwesAmountDetails: unknown = changeOwner?.ownerOwesAmount;
-    const subscription = isRecord(subscriptionDetails) ? subscriptionDetails : undefined;
-    const ownerOwesAmount = isRecord(ownerOwesAmountDetails) ? ownerOwesAmountDetails : undefined;
+    const subscription = changeOwner?.subscription as unknown as {ownerUserCount: number; totalUserCount: number};
+    const ownerOwesAmount = changeOwner?.ownerOwesAmount as unknown as {ownerEmail: string; amount: number; currency: string};
 
     switch (error) {
         case CONST.POLICY.OWNERSHIP_ERRORS.AMOUNT_OWED:
@@ -78,23 +74,12 @@ function getOwnershipChecksDisplayText(
             break;
         case CONST.POLICY.OWNERSHIP_ERRORS.OWNER_OWES_AMOUNT:
             title = translate('workspace.changeOwner.ownerOwesAmountTitle');
-            text = translate(
-                'workspace.changeOwner.ownerOwesAmountText',
-                typeof ownerOwesAmount?.ownerEmail === 'string' ? ownerOwesAmount.ownerEmail : '',
-                convertToDisplayString(
-                    typeof ownerOwesAmount?.amount === 'number' ? ownerOwesAmount.amount : undefined,
-                    typeof ownerOwesAmount?.currency === 'string' ? ownerOwesAmount.currency : undefined,
-                ),
-            );
+            text = translate('workspace.changeOwner.ownerOwesAmountText', ownerOwesAmount?.ownerEmail, convertToDisplayString(ownerOwesAmount?.amount, ownerOwesAmount?.currency));
             buttonText = translate('workspace.changeOwner.ownerOwesAmountButtonText');
             break;
         case CONST.POLICY.OWNERSHIP_ERRORS.SUBSCRIPTION:
             title = translate('workspace.changeOwner.subscriptionTitle');
-            text = translate(
-                'workspace.changeOwner.subscriptionText',
-                typeof subscription?.ownerUserCount === 'number' ? subscription.ownerUserCount : 0,
-                typeof subscription?.totalUserCount === 'number' ? subscription.totalUserCount : 0,
-            );
+            text = translate('workspace.changeOwner.subscriptionText', subscription?.ownerUserCount, subscription?.totalUserCount);
             buttonText = translate('workspace.changeOwner.subscriptionButtonText');
             break;
         case CONST.POLICY.OWNERSHIP_ERRORS.DUPLICATE_SUBSCRIPTION:
