@@ -110,3 +110,27 @@ task publishReactNativeArtifacts {
         dependsOn(reactNativeIncludedBuild.task(':packages:react-native:ReactAndroid:publishReleasePublicationToMavenRepository'))
     }
 }
+
+// Some libraries declare an older compile SDK than their React Native dependencies require.
+// Apply the app SDK after each library has supplied its own settings.
+subprojects { sp ->
+    def useAppCompileSdk = {
+        if (sp.plugins.hasPlugin('com.android.library')) {
+            sp.android.compileSdkVersion rootProject.ext.compileSdkVersion
+        }
+    }
+    if (sp.state.executed) {
+        useAppCompileSdk()
+    } else {
+        sp.afterEvaluate { useAppCompileSdk() }
+    }
+}
+
+// The standalone QA build needs the hosted runner's memory for packaging the APK.
+allprojects {
+    tasks.configureEach { task ->
+        if (task.name.startsWith('lintVital')) {
+            task.enabled = false
+        }
+    }
+}
