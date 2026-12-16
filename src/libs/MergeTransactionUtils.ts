@@ -311,14 +311,8 @@ function getMergeableDataAndConflictFields(
         }
 
         if (field === 'attendees') {
-            const targetAttendeeLogins = (Array.isArray(targetValue) ? targetValue : [])
-                .map((attendee) => attendee.email)
-                .filter((login): login is string => !!login)
-                .sort(localeCompare);
-            const sourceAttendeeLogins = (Array.isArray(sourceValue) ? sourceValue : [])
-                .map((attendee) => attendee.email)
-                .filter((login): login is string => !!login)
-                .sort(localeCompare);
+            const targetAttendeeLogins = ((targetValue as Attendee[] | undefined)?.map((attendee) => attendee.email) ?? []).filter((login): login is string => !!login).sort(localeCompare);
+            const sourceAttendeeLogins = ((sourceValue as Attendee[] | undefined)?.map((attendee) => attendee.email) ?? []).filter((login): login is string => !!login).sort(localeCompare);
 
             // An expense with no attendees has nothing to choose between, so the other side's attendees are kept
             if (isTargetValueEmpty || isSourceValueEmpty || deepEqual(targetAttendeeLogins, sourceAttendeeLogins)) {
