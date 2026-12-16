@@ -2,11 +2,12 @@ import Image from '@components/Image';
 import RESIZE_MODES from '@components/Image/resizeModes';
 import LoadingIndicator from '@components/LoadingIndicator';
 
-import useStyleUtils from '@hooks/useStyleUtils';
+import useTheme from '@hooks/useTheme';
 import useThemeStyles from '@hooks/useThemeStyles';
 
 import ControlSelection from '@libs/ControlSelection';
 
+import {getCropViewStyle} from '@styles/utils';
 import variables from '@styles/variables';
 
 import type {Dimensions} from '@src/types/utils/Layout';
@@ -39,7 +40,9 @@ type EdgePosition = 'top' | 'bottom' | 'left' | 'right';
 
 function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequired}: ReceiptCropViewProps) {
     const styles = useThemeStyles();
-    const StyleUtils = useStyleUtils();
+    const theme = useTheme();
+    const borderColor = theme.success;
+    const overlayColor = theme.transparentWhite;
 
     // Image dimensions
     const [imageSize, setImageSize] = useState<Dimensions>({width: 0, height: 0});
@@ -376,18 +379,22 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
     const borderStyle = useAnimatedStyle(() => {
         'worklet';
 
-        return StyleUtils.getCropViewStyle('border', {
-            cropX: cropX.get(),
-            cropY: cropY.get(),
-            cropWidth: cropWidth.get(),
-            cropHeight: cropHeight.get(),
-        });
+        return getCropViewStyle(
+            'border',
+            {
+                cropX: cropX.get(),
+                cropY: cropY.get(),
+                cropWidth: cropWidth.get(),
+                cropHeight: cropHeight.get(),
+            },
+            {borderColor},
+        );
     });
 
     const topLeftCornerStyle = useAnimatedStyle(() => {
         'worklet';
 
-        return StyleUtils.getCropViewStyle('cornerTopLeft', {
+        return getCropViewStyle('cornerTopLeft', {
             cropX: cropX.get(),
             cropY: cropY.get(),
             cropWidth: cropWidth.get(),
@@ -398,7 +405,7 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
     const topRightCornerStyle = useAnimatedStyle(() => {
         'worklet';
 
-        return StyleUtils.getCropViewStyle('cornerTopRight', {
+        return getCropViewStyle('cornerTopRight', {
             cropX: cropX.get(),
             cropY: cropY.get(),
             cropWidth: cropWidth.get(),
@@ -409,7 +416,7 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
     const bottomLeftCornerStyle = useAnimatedStyle(() => {
         'worklet';
 
-        return StyleUtils.getCropViewStyle('cornerBottomLeft', {
+        return getCropViewStyle('cornerBottomLeft', {
             cropX: cropX.get(),
             cropY: cropY.get(),
             cropWidth: cropWidth.get(),
@@ -420,7 +427,7 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
     const bottomRightCornerStyle = useAnimatedStyle(() => {
         'worklet';
 
-        return StyleUtils.getCropViewStyle('cornerBottomRight', {
+        return getCropViewStyle('cornerBottomRight', {
             cropX: cropX.get(),
             cropY: cropY.get(),
             cropWidth: cropWidth.get(),
@@ -432,7 +439,7 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
     const topEdgeStyle = useAnimatedStyle(() => {
         'worklet';
 
-        return StyleUtils.getCropViewStyle('edgeTop', {
+        return getCropViewStyle('edgeTop', {
             cropX: cropX.get(),
             cropY: cropY.get(),
             cropWidth: cropWidth.get(),
@@ -443,7 +450,7 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
     const bottomEdgeStyle = useAnimatedStyle(() => {
         'worklet';
 
-        return StyleUtils.getCropViewStyle('edgeBottom', {
+        return getCropViewStyle('edgeBottom', {
             cropX: cropX.get(),
             cropY: cropY.get(),
             cropWidth: cropWidth.get(),
@@ -454,7 +461,7 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
     const leftEdgeStyle = useAnimatedStyle(() => {
         'worklet';
 
-        return StyleUtils.getCropViewStyle('edgeLeft', {
+        return getCropViewStyle('edgeLeft', {
             cropX: cropX.get(),
             cropY: cropY.get(),
             cropWidth: cropWidth.get(),
@@ -465,7 +472,7 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
     const rightEdgeStyle = useAnimatedStyle(() => {
         'worklet';
 
-        return StyleUtils.getCropViewStyle('edgeRight', {
+        return getCropViewStyle('edgeRight', {
             cropX: cropX.get(),
             cropY: cropY.get(),
             cropWidth: cropWidth.get(),
@@ -481,12 +488,16 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
         const imgDisplayWidth = displayWidthSV.get();
         const cropTop = cropY.get();
 
-        return StyleUtils.getCropViewStyle('overlayTop', {
-            imageLeft,
-            imageTop,
-            imgDisplayWidth,
-            cropTop,
-        });
+        return getCropViewStyle(
+            'overlayTop',
+            {
+                imageLeft,
+                imageTop,
+                imgDisplayWidth,
+                cropTop,
+            },
+            {overlayColor},
+        );
     });
 
     const overlayBottomStyle = useAnimatedStyle(() => {
@@ -499,13 +510,17 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
         const cropBottom = cropY.get() + cropHeight.get();
         const imageBottom = imageTop + imgDisplayHeight;
 
-        return StyleUtils.getCropViewStyle('overlayBottom', {
-            imageLeft,
-            imageTop,
-            imgDisplayWidth,
-            cropBottom,
-            imageBottom,
-        });
+        return getCropViewStyle(
+            'overlayBottom',
+            {
+                imageLeft,
+                imageTop,
+                imgDisplayWidth,
+                cropBottom,
+                imageBottom,
+            },
+            {overlayColor},
+        );
     });
 
     const overlayLeftStyle = useAnimatedStyle(() => {
@@ -516,12 +531,16 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
         const cropTop = cropY.get();
         const cropHeightValue = cropHeight.get();
 
-        return StyleUtils.getCropViewStyle('overlayLeft', {
-            imageLeft,
-            cropLeft,
-            cropTop,
-            cropHeight: cropHeightValue,
-        });
+        return getCropViewStyle(
+            'overlayLeft',
+            {
+                imageLeft,
+                cropLeft,
+                cropTop,
+                cropHeight: cropHeightValue,
+            },
+            {overlayColor},
+        );
     });
 
     const overlayRightStyle = useAnimatedStyle(() => {
@@ -534,17 +553,21 @@ function ReceiptCropView({imageUri, onCropChange, initialCrop, isAuthTokenRequir
         const cropTop = cropY.get();
         const cropHeightValue = cropHeight.get();
 
-        return StyleUtils.getCropViewStyle('overlayRight', {
-            imageLeft,
-            imgDisplayWidth,
-            cropRight,
-            imageRight,
-            cropTop,
-            cropHeight: cropHeightValue,
-        });
+        return getCropViewStyle(
+            'overlayRight',
+            {
+                imageLeft,
+                imgDisplayWidth,
+                cropRight,
+                imageRight,
+                cropTop,
+                cropHeight: cropHeightValue,
+            },
+            {overlayColor},
+        );
     });
 
-    const cornerVisualStyle = StyleUtils.getCropViewStyle('cornerVisual');
+    const cornerVisualStyle = getCropViewStyle('cornerVisual', undefined, {borderColor});
 
     return (
         <GestureHandlerRootView style={[styles.flex1, styles.w100]}>

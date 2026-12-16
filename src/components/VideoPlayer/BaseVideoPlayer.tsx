@@ -38,6 +38,8 @@ import VideoPlayerControls from './VideoPlayerControls';
 
 type BaseVideoPlayerProps = VideoPlayerProps & {reportID: string};
 
+const CONTROLS_STATUS_HIDE = CONST.VIDEO_PLAYER.CONTROLS_STATUS.HIDE;
+
 function BaseVideoPlayer(props: BaseVideoPlayerProps) {
     const {
         url,
@@ -225,7 +227,7 @@ function BaseVideoPlayer(props: BaseVideoPlayerProps) {
                 if (!finished) {
                     return;
                 }
-                scheduleOnRN(setControlStatusState, CONST.VIDEO_PLAYER.CONTROLS_STATUS.HIDE);
+                scheduleOnRN(setControlStatusState, CONTROLS_STATUS_HIDE);
             }),
         );
     }, [controlsOpacity, isEnded, isSeeking]);

@@ -43,10 +43,11 @@ import type {
 import shouldPreventScrollOnAutoCompleteSuggestion from './autoCompleteSuggestion';
 import getCardStyles from './cardStyles';
 import containerComposeStyles from './containerComposeStyles';
+import cursor from './cursor';
 import flex from './flex';
 import createModalStyleUtils from './generators/ModalStyleUtils';
 import createReportActionContextMenuStyleUtils from './generators/ReportActionContextMenuStyleUtils';
-import createTooltipStyleUtils from './generators/TooltipStyleUtils';
+import createTooltipStyleUtils, {getTooltipAnimatedStyles} from './generators/TooltipStyleUtils';
 import getContextMenuItemStyles from './getContextMenuItemStyles';
 import getFloatingTabBarHeight from './getFloatingTabBarHeight';
 import getHiddenChatContentStyle from './getHiddenChatContentStyle';
@@ -1142,6 +1143,7 @@ const shouldPreventScroll = shouldPreventScrollOnAutoCompleteSuggestion();
 
 const suggestionContainerBorderWidth = 2;
 const suggestionContainerChromeHeight = 2 * CONST.AUTO_COMPLETE_SUGGESTER.SUGGESTER_INNER_PADDING + (shouldPreventScroll ? suggestionContainerBorderWidth : 0);
+const suggestionRowHeight = CONST.AUTO_COMPLETE_SUGGESTER.SUGGESTION_ROW_HEIGHT;
 
 /**
  * Gets the correct position for auto complete suggestion container
@@ -1151,7 +1153,7 @@ function getAutoCompleteSuggestionContainerStyle(itemsHeight: number): ViewStyle
 
     return {
         height: itemsHeight + suggestionContainerChromeHeight,
-        minHeight: CONST.AUTO_COMPLETE_SUGGESTER.SUGGESTION_ROW_HEIGHT,
+        minHeight: suggestionRowHeight,
     };
 }
 
@@ -1529,7 +1531,6 @@ const staticStyleUtils = {
     getAmountFontSizeAndLineHeight,
     getAmountInputFontSize,
     getAutoCompleteSuggestionContainerHeight,
-    getAutoCompleteSuggestionContainerStyle,
     getAvatarBorderRadius,
     getAvatarBorderStyle,
     getAvatarBorderWidth,
@@ -2451,195 +2452,6 @@ const createStyleUtils = (theme: ThemeColors, styles: ThemeStyles) => ({
         };
     },
 
-    /**
-     * Returns a single crop view style by key. Use this from useAnimatedStyle to avoid building all 14 styles per frame.
-     * @param params - Object containing dynamic crop values (same as getCropViewStyles)
-     * @param key - Which style to return
-     */
-    getCropViewStyle: (
-        key:
-            | 'cornerVisual'
-            | 'border'
-            | 'cornerTopLeft'
-            | 'cornerTopRight'
-            | 'cornerBottomLeft'
-            | 'cornerBottomRight'
-            | 'edgeTop'
-            | 'edgeBottom'
-            | 'edgeLeft'
-            | 'edgeRight'
-            | 'overlayTop'
-            | 'overlayBottom'
-            | 'overlayLeft'
-            | 'overlayRight',
-        params?: {
-            cropX?: number;
-            cropY?: number;
-            cropWidth?: number;
-            cropHeight?: number;
-            imageLeft?: number;
-            imageTop?: number;
-            imgDisplayWidth?: number;
-            cropLeft?: number;
-            cropRight?: number;
-            cropTop?: number;
-            cropBottom?: number;
-            imageRight?: number;
-            imageBottom?: number;
-        },
-    ) => {
-        'worklet';
-
-        const {
-            cropX = 0,
-            cropY = 0,
-            cropWidth = 0,
-            cropHeight = 0,
-            imageLeft = 0,
-            imageTop = 0,
-            imgDisplayWidth = 0,
-            cropLeft = 0,
-            cropRight = 0,
-            cropTop = 0,
-            cropBottom = 0,
-            imageRight = 0,
-            imageBottom = 0,
-        } = params ?? {};
-
-        switch (key) {
-            case 'cornerVisual':
-                return {
-                    position: 'absolute' as const,
-                    left: (variables.cornerTapTargetSize - variables.cornerHandleSize) / 2,
-                    top: (variables.cornerTapTargetSize - variables.cornerHandleSize) / 2,
-                    width: variables.cornerHandleSize,
-                    height: variables.cornerHandleSize,
-                    borderRadius: variables.cornerHandleSize / 2,
-                    backgroundColor: theme.success,
-                };
-            case 'border':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropX,
-                    top: cropY,
-                    width: cropWidth,
-                    height: cropHeight,
-                    borderWidth: variables.cropBorderWidth,
-                    borderColor: theme.success,
-                };
-            case 'cornerTopLeft':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropX - variables.cornerTapTargetSize / 2,
-                    top: cropY - variables.cornerTapTargetSize / 2,
-                    width: variables.cornerTapTargetSize,
-                    height: variables.cornerTapTargetSize,
-                    ...styles.cursorNwseResize,
-                };
-            case 'cornerTopRight':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropX + cropWidth - variables.cornerTapTargetSize / 2,
-                    top: cropY - variables.cornerTapTargetSize / 2,
-                    width: variables.cornerTapTargetSize,
-                    height: variables.cornerTapTargetSize,
-                    ...styles.cursorNeswResize,
-                };
-            case 'cornerBottomLeft':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropX - variables.cornerTapTargetSize / 2,
-                    top: cropY + cropHeight - variables.cornerTapTargetSize / 2,
-                    width: variables.cornerTapTargetSize,
-                    height: variables.cornerTapTargetSize,
-                    ...styles.cursorNeswResize,
-                };
-            case 'cornerBottomRight':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropX + cropWidth - variables.cornerTapTargetSize / 2,
-                    top: cropY + cropHeight - variables.cornerTapTargetSize / 2,
-                    width: variables.cornerTapTargetSize,
-                    height: variables.cornerTapTargetSize,
-                    ...styles.cursorNwseResize,
-                };
-            case 'edgeTop':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropX,
-                    top: cropY - variables.edgeHandleTapTargetThickness / 2,
-                    width: cropWidth,
-                    height: variables.edgeHandleTapTargetThickness,
-                    ...styles.cursorNsResize,
-                };
-            case 'edgeBottom':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropX,
-                    top: cropY + cropHeight - variables.edgeHandleTapTargetThickness / 2,
-                    width: cropWidth,
-                    height: variables.edgeHandleTapTargetThickness,
-                    ...styles.cursorNsResize,
-                };
-            case 'edgeLeft':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropX - variables.edgeHandleTapTargetThickness / 2,
-                    top: cropY,
-                    width: variables.edgeHandleTapTargetThickness,
-                    height: cropHeight,
-                    ...styles.cursorEwResize,
-                };
-            case 'edgeRight':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropX + cropWidth - variables.edgeHandleTapTargetThickness / 2,
-                    top: cropY,
-                    width: variables.edgeHandleTapTargetThickness,
-                    height: cropHeight,
-                    ...styles.cursorEwResize,
-                };
-            case 'overlayTop':
-                return {
-                    ...styles.pAbsolute,
-                    left: imageLeft,
-                    top: imageTop,
-                    width: imgDisplayWidth,
-                    height: Math.max(0, cropTop - imageTop),
-                    backgroundColor: theme.transparentWhite,
-                };
-            case 'overlayBottom':
-                return {
-                    ...styles.pAbsolute,
-                    left: imageLeft,
-                    top: cropBottom,
-                    width: imgDisplayWidth,
-                    height: Math.max(0, imageBottom - cropBottom),
-                    backgroundColor: theme.transparentWhite,
-                };
-            case 'overlayLeft':
-                return {
-                    ...styles.pAbsolute,
-                    left: imageLeft,
-                    top: cropTop,
-                    width: Math.max(0, cropLeft - imageLeft),
-                    height: cropHeight,
-                    backgroundColor: theme.transparentWhite,
-                };
-            case 'overlayRight':
-                return {
-                    ...styles.pAbsolute,
-                    left: cropRight,
-                    top: cropTop,
-                    width: Math.max(0, imageRight - cropRight),
-                    height: cropHeight,
-                    backgroundColor: theme.transparentWhite,
-                };
-            default:
-                return {};
-        }
-    },
-
     getTabBarNarrowStyle: (safeAreaPaddingBottom: number, isInLandscapeMode: boolean): ViewStyle => ({
         overflow: 'visible',
         marginTop: -(getFloatingTabBarHeight(isInLandscapeMode) + variables.floatingTabBarBottomInset + safeAreaPaddingBottom),
@@ -2656,5 +2468,208 @@ const createStyleUtils = (theme: ThemeColors, styles: ThemeStyles) => ({
 
 type StyleUtilsType = ReturnType<typeof createStyleUtils>;
 
+const CROP_CORNER_TAP_TARGET_SIZE = variables.cornerTapTargetSize;
+const CROP_CORNER_HANDLE_SIZE = variables.cornerHandleSize;
+const CROP_BORDER_WIDTH = variables.cropBorderWidth;
+const CROP_EDGE_HANDLE_TAP_TARGET_THICKNESS = variables.edgeHandleTapTargetThickness;
+const CROP_CURSOR_NWSE_RESIZE = cursor.cursorNwseResize;
+const CROP_CURSOR_NESW_RESIZE = cursor.cursorNeswResize;
+const CROP_CURSOR_NS_RESIZE = cursor.cursorNsResize;
+const CROP_CURSOR_EW_RESIZE = cursor.cursorEwResize;
+
+type CropViewStyleKey =
+    | 'cornerVisual'
+    | 'border'
+    | 'cornerTopLeft'
+    | 'cornerTopRight'
+    | 'cornerBottomLeft'
+    | 'cornerBottomRight'
+    | 'edgeTop'
+    | 'edgeBottom'
+    | 'edgeLeft'
+    | 'edgeRight'
+    | 'overlayTop'
+    | 'overlayBottom'
+    | 'overlayLeft'
+    | 'overlayRight';
+
+type CropViewStyleParams = {
+    cropX?: number;
+    cropY?: number;
+    cropWidth?: number;
+    cropHeight?: number;
+    imageLeft?: number;
+    imageTop?: number;
+    imgDisplayWidth?: number;
+    cropLeft?: number;
+    cropRight?: number;
+    cropTop?: number;
+    cropBottom?: number;
+    imageRight?: number;
+    imageBottom?: number;
+};
+
+type CropViewStyleColors = {
+    borderColor?: string;
+    overlayColor?: string;
+};
+
+/**
+ * Returns a single crop view style by key. Standalone worklet so useAnimatedStyle callers capture only this helper instead of StyleUtils, styles, variables, and theme.
+ */
+function getCropViewStyle(key: CropViewStyleKey, params?: CropViewStyleParams, cropColors?: CropViewStyleColors) {
+    'worklet';
+
+    const {
+        cropX = 0,
+        cropY = 0,
+        cropWidth = 0,
+        cropHeight = 0,
+        imageLeft = 0,
+        imageTop = 0,
+        imgDisplayWidth = 0,
+        cropLeft = 0,
+        cropRight = 0,
+        cropTop = 0,
+        cropBottom = 0,
+        imageRight = 0,
+        imageBottom = 0,
+    } = params ?? {};
+
+    switch (key) {
+        case 'cornerVisual':
+            return {
+                position: 'absolute' as const,
+                left: (CROP_CORNER_TAP_TARGET_SIZE - CROP_CORNER_HANDLE_SIZE) / 2,
+                top: (CROP_CORNER_TAP_TARGET_SIZE - CROP_CORNER_HANDLE_SIZE) / 2,
+                width: CROP_CORNER_HANDLE_SIZE,
+                height: CROP_CORNER_HANDLE_SIZE,
+                borderRadius: CROP_CORNER_HANDLE_SIZE / 2,
+                backgroundColor: cropColors?.borderColor,
+            };
+        case 'border':
+            return {
+                position: 'absolute' as const,
+                left: cropX,
+                top: cropY,
+                width: cropWidth,
+                height: cropHeight,
+                borderWidth: CROP_BORDER_WIDTH,
+                borderColor: cropColors?.borderColor,
+            };
+        case 'cornerTopLeft':
+            return {
+                position: 'absolute' as const,
+                left: cropX - CROP_CORNER_TAP_TARGET_SIZE / 2,
+                top: cropY - CROP_CORNER_TAP_TARGET_SIZE / 2,
+                width: CROP_CORNER_TAP_TARGET_SIZE,
+                height: CROP_CORNER_TAP_TARGET_SIZE,
+                ...CROP_CURSOR_NWSE_RESIZE,
+            };
+        case 'cornerTopRight':
+            return {
+                position: 'absolute' as const,
+                left: cropX + cropWidth - CROP_CORNER_TAP_TARGET_SIZE / 2,
+                top: cropY - CROP_CORNER_TAP_TARGET_SIZE / 2,
+                width: CROP_CORNER_TAP_TARGET_SIZE,
+                height: CROP_CORNER_TAP_TARGET_SIZE,
+                ...CROP_CURSOR_NESW_RESIZE,
+            };
+        case 'cornerBottomLeft':
+            return {
+                position: 'absolute' as const,
+                left: cropX - CROP_CORNER_TAP_TARGET_SIZE / 2,
+                top: cropY + cropHeight - CROP_CORNER_TAP_TARGET_SIZE / 2,
+                width: CROP_CORNER_TAP_TARGET_SIZE,
+                height: CROP_CORNER_TAP_TARGET_SIZE,
+                ...CROP_CURSOR_NESW_RESIZE,
+            };
+        case 'cornerBottomRight':
+            return {
+                position: 'absolute' as const,
+                left: cropX + cropWidth - CROP_CORNER_TAP_TARGET_SIZE / 2,
+                top: cropY + cropHeight - CROP_CORNER_TAP_TARGET_SIZE / 2,
+                width: CROP_CORNER_TAP_TARGET_SIZE,
+                height: CROP_CORNER_TAP_TARGET_SIZE,
+                ...CROP_CURSOR_NWSE_RESIZE,
+            };
+        case 'edgeTop':
+            return {
+                position: 'absolute' as const,
+                left: cropX,
+                top: cropY - CROP_EDGE_HANDLE_TAP_TARGET_THICKNESS / 2,
+                width: cropWidth,
+                height: CROP_EDGE_HANDLE_TAP_TARGET_THICKNESS,
+                ...CROP_CURSOR_NS_RESIZE,
+            };
+        case 'edgeBottom':
+            return {
+                position: 'absolute' as const,
+                left: cropX,
+                top: cropY + cropHeight - CROP_EDGE_HANDLE_TAP_TARGET_THICKNESS / 2,
+                width: cropWidth,
+                height: CROP_EDGE_HANDLE_TAP_TARGET_THICKNESS,
+                ...CROP_CURSOR_NS_RESIZE,
+            };
+        case 'edgeLeft':
+            return {
+                position: 'absolute' as const,
+                left: cropX - CROP_EDGE_HANDLE_TAP_TARGET_THICKNESS / 2,
+                top: cropY,
+                width: CROP_EDGE_HANDLE_TAP_TARGET_THICKNESS,
+                height: cropHeight,
+                ...CROP_CURSOR_EW_RESIZE,
+            };
+        case 'edgeRight':
+            return {
+                position: 'absolute' as const,
+                left: cropX + cropWidth - CROP_EDGE_HANDLE_TAP_TARGET_THICKNESS / 2,
+                top: cropY,
+                width: CROP_EDGE_HANDLE_TAP_TARGET_THICKNESS,
+                height: cropHeight,
+                ...CROP_CURSOR_EW_RESIZE,
+            };
+        case 'overlayTop':
+            return {
+                position: 'absolute' as const,
+                left: imageLeft,
+                top: imageTop,
+                width: imgDisplayWidth,
+                height: Math.max(0, cropTop - imageTop),
+                backgroundColor: cropColors?.overlayColor,
+            };
+        case 'overlayBottom':
+            return {
+                position: 'absolute' as const,
+                left: imageLeft,
+                top: cropBottom,
+                width: imgDisplayWidth,
+                height: Math.max(0, imageBottom - cropBottom),
+                backgroundColor: cropColors?.overlayColor,
+            };
+        case 'overlayLeft':
+            return {
+                position: 'absolute' as const,
+                left: imageLeft,
+                top: cropTop,
+                width: Math.max(0, cropLeft - imageLeft),
+                height: cropHeight,
+                backgroundColor: cropColors?.overlayColor,
+            };
+        case 'overlayRight':
+            return {
+                position: 'absolute' as const,
+                left: cropRight,
+                top: cropTop,
+                width: Math.max(0, imageRight - cropRight),
+                height: cropHeight,
+                backgroundColor: cropColors?.overlayColor,
+            };
+        default:
+            return {};
+    }
+}
+
 export default createStyleUtils;
+export {getAutoCompleteSuggestionContainerStyle, getCropViewStyle, getTooltipAnimatedStyles};
 export type {StyleUtilsType, AvatarShape, GetReportTableColumnStylesParams, AvatarSizeName, SearchColumnAlignment};

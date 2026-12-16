@@ -5,6 +5,8 @@ import Text from '@components/Text';
 
 import useStyleUtils from '@hooks/useStyleUtils';
 
+import {getTooltipAnimatedStyles} from '@styles/utils';
+
 import CONST from '@src/CONST';
 
 import type {ComponentRef} from 'react';
@@ -107,7 +109,7 @@ function BaseGenericTooltip({
     );
 
     const animationStyle = useAnimatedStyle(() => {
-        return StyleUtils.getTooltipAnimatedStyles({
+        return getTooltipAnimatedStyles({
             tooltipContentWidth: contentMeasuredWidthAnimated.get(),
             tooltipWrapperHeight: wrapperMeasuredHeightAnimated.get(),
             currentSize: animation,

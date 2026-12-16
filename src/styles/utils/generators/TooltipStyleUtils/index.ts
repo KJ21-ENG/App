@@ -31,6 +31,8 @@ const EDUCATION_POINTER_HEIGHT = 8;
 /** The width of a education tooltip pointer */
 const EDUCATION_POINTER_WIDTH = 16;
 
+const TOOLTIP_HORIZONTAL_PADDING = spacing.ph2.paddingHorizontal * 2;
+
 type TooltipStyles = {
     rootWrapperStyle: ViewStyle;
     textStyle: TextStyle;
@@ -68,7 +70,7 @@ type TooltipAnimationProps = {
     currentSize: SharedValue<number>;
 };
 
-type GetTooltipStylesStyleUtil = {getTooltipStyles: (props: TooltipParams) => TooltipStyles; getTooltipAnimatedStyles: (props: TooltipAnimationProps) => {transform: [{scale: number}]}};
+type GetTooltipStylesStyleUtil = {getTooltipStyles: (props: TooltipParams) => TooltipStyles};
 
 /**
  * Generate styles for the tooltip component.
@@ -125,7 +127,7 @@ const createTooltipStyleUtils: StyleUtilGenerator<GetTooltipStylesStyleUtil> = (
         const pointerHeight = isEducationTooltip ? EDUCATION_POINTER_HEIGHT : POINTER_HEIGHT;
         const customWrapperStyle = StyleSheet.flatten(wrapperStyle);
         const tooltipVerticalPadding = spacing.pv1;
-        const tooltipHorizontalPadding = shouldAddHorizontalPadding ? spacing.ph2.paddingHorizontal * 2 : 0;
+        const tooltipHorizontalPadding = shouldAddHorizontalPadding ? TOOLTIP_HORIZONTAL_PADDING : 0;
 
         // We calculate tooltip width based on the tooltip's content width
         // so the tooltip wrapper is just big enough to fit content and prevent white space.
@@ -299,22 +301,22 @@ const createTooltipStyleUtils: StyleUtilGenerator<GetTooltipStylesStyleUtil> = (
             },
         };
     },
-
-    /** Utility function to create and manage scale animations with React Native Reanimated */
-    getTooltipAnimatedStyles: (props: TooltipAnimationProps) => {
-        'worklet';
-
-        const tooltipHorizontalPadding = spacing.ph2.paddingHorizontal * 2;
-        const tooltipWidth = props.tooltipContentWidth && props.tooltipContentWidth + tooltipHorizontalPadding + 1;
-        const isTooltipSizeReady = tooltipWidth !== undefined && props.tooltipWrapperHeight !== undefined;
-        let scale = 0;
-        if (isTooltipSizeReady) {
-            scale = props.currentSize.get();
-        }
-        return {
-            transform: [{scale}],
-        };
-    },
 });
 
+/** Utility function to create and manage scale animations with React Native Reanimated */
+function getTooltipAnimatedStyles(props: TooltipAnimationProps): {transform: [{scale: number}]} {
+    'worklet';
+
+    const tooltipWidth = props.tooltipContentWidth && props.tooltipContentWidth + TOOLTIP_HORIZONTAL_PADDING + 1;
+    const isTooltipSizeReady = tooltipWidth !== undefined && props.tooltipWrapperHeight !== undefined;
+    let scale = 0;
+    if (isTooltipSizeReady) {
+        scale = props.currentSize.get();
+    }
+    return {
+        transform: [{scale}],
+    };
+}
+
 export default createTooltipStyleUtils;
+export {getTooltipAnimatedStyles};

@@ -6,6 +6,8 @@ import useThemeStyles from '@hooks/useThemeStyles';
 
 import {hasHoverSupport} from '@libs/DeviceCapabilities';
 
+import {getAutoCompleteSuggestionContainerStyle} from '@styles/utils';
+
 import CONST from '@src/CONST';
 
 import type {ReactElement} from 'react';
@@ -60,7 +62,7 @@ function BaseAutoCompleteSuggestionsImpl({
 
     const animatedStyles = useAnimatedStyle(() => ({
         opacity: fadeInOpacity.get(),
-        ...StyleUtils.getAutoCompleteSuggestionContainerStyle(rowHeight.get()),
+        ...getAutoCompleteSuggestionContainerStyle(rowHeight.get()),
     }));
 
     useEffect(() => {
