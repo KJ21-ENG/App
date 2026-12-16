@@ -232,8 +232,6 @@ function getMergeableDataAndConflictFields(
 ) {
     const conflictFields: string[] = [];
     const mergeableData: Record<string, unknown> = {};
-    // The same object, typed for the field builders that read the values merged so far
-    const mergedSoFar = mergeableData as MergeTransaction;
 
     // Attendees are compared as stored, without the report-owner display fallback. The owner can only be resolved for
     // reports loaded locally, so applying it would give the two expenses different values when they sit on different reports.
@@ -291,7 +289,7 @@ function getMergeableDataAndConflictFields(
                     fieldValue: SafeString(targetValue),
                     getCurrencyDecimals,
                     translate,
-                    mergeTransaction: mergedSoFar,
+                    mergeTransaction: mergeableData,
                     searchReports,
                     // Both expenses share the report, so the merged expense stays on that report's workspace
                     destinationPolicy: targetTransactionPolicy,
@@ -311,8 +309,14 @@ function getMergeableDataAndConflictFields(
         }
 
         if (field === 'attendees') {
-            const targetAttendeeLogins = ((targetValue as Attendee[] | undefined)?.map((attendee) => attendee.email) ?? []).filter((login): login is string => !!login).sort(localeCompare);
-            const sourceAttendeeLogins = ((sourceValue as Attendee[] | undefined)?.map((attendee) => attendee.email) ?? []).filter((login): login is string => !!login).sort(localeCompare);
+            const targetAttendeeLogins = (Array.isArray(targetValue) ? targetValue : [])
+                .map((attendee) => attendee.email)
+                .filter((login): login is string => !!login)
+                .sort(localeCompare);
+            const sourceAttendeeLogins = (Array.isArray(sourceValue) ? sourceValue : [])
+                .map((attendee) => attendee.email)
+                .filter((login): login is string => !!login)
+                .sort(localeCompare);
 
             // An expense with no attendees has nothing to choose between, so the other side's attendees are kept
             if (isTargetValueEmpty || isSourceValueEmpty || deepEqual(targetAttendeeLogins, sourceAttendeeLogins)) {
@@ -327,13 +331,14 @@ function getMergeableDataAndConflictFields(
             const selectedTransaction = isTargetValueEmpty ? sourceTransaction : targetTransaction;
             const selectedFieldValue = isTargetValueEmpty ? sourceValue : targetValue;
             const selectedPolicy = isTargetValueEmpty ? sourceTransactionPolicy : targetTransactionPolicy;
-            const updatedValues = getMergeFieldUpdatedValues({
+            // A field's value is not typed per field, so the builder is given the type that holds the value of any field
+            const updatedValues = getMergeFieldUpdatedValues<MergeFieldKey>({
                 transaction: selectedTransaction,
                 field,
-                fieldValue: selectedFieldValue as MergeTransaction[typeof field],
+                fieldValue: selectedFieldValue,
                 getCurrencyDecimals,
                 translate,
-                mergeTransaction: mergedSoFar,
+                mergeTransaction: mergeableData,
                 searchReports,
                 policy: selectedPolicy,
                 // Nothing conflicts, so the merged expense stays on the report it is already on
@@ -760,7 +765,8 @@ type GetMergeFieldUpdatedValuesParams<K extends MergeFieldKey> = {
     fieldValue: MergeTransaction[K];
     getCurrencyDecimals: CurrencyListActionsContextType['getCurrencyDecimals'];
     translate: LocaleContextProps['translate'];
-    mergeTransaction?: OnyxEntry<MergeTransaction>;
+    /** The merged values chosen so far, which can be only part of a merge transaction */
+    mergeTransaction?: Partial<MergeTransaction>;
     searchReports?: Array<OnyxEntry<Report>>;
     policy?: OnyxEntry<Policy>;
 
@@ -869,7 +875,7 @@ function getMergeFieldUpdatedValues<K extends MergeFieldKey>({
         // The selected expense's amount pays for the distance its own workspace reimbursed, so it is re-scaled to the
         // distance the destination workspace reimburses
         updatedValues.amount = getAmountForBilledDistance(
-            getMergeFieldValue(transactionDetails, transaction, 'amount') as number,
+            transactionDetails?.amount ?? 0,
             getBilledDistance(selectedCustomUnit?.quantity, selectedCustomUnit?.reimbursableDistance),
             getBilledDistance(selectedCustomUnit?.quantity, commuterExclusionUpdate.reimbursableDistance),
         );
