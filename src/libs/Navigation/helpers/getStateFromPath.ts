@@ -19,11 +19,12 @@ import normalizePath from './normalizePath';
 
 /**
  * @param path - The path to parse
+ * @param shouldSkipRedirection - Skip legacy OldRoutes matching when caller has already redirected the normalized path
  * @returns - It's possible that there is no navigation action for the given path
  */
-function getStateFromPath(path: string): PartialState<NavigationState> {
+function getStateFromPath(path: string, shouldSkipRedirection = false): PartialState<NavigationState> {
     const normalizedPath = normalizePath(path);
-    const normalizedPathAfterRedirection = getMatchingNewRoute(normalizedPath) ?? normalizedPath;
+    const normalizedPathAfterRedirection = shouldSkipRedirection ? normalizedPath : (getMatchingNewRoute(normalizedPath) ?? normalizedPath);
 
     // Collect all syntactic matches and validate each one against entryScreens.
     // This prevents false-positive greedy matches where a user-defined name (e.g. a tag

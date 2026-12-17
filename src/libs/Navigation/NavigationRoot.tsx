@@ -65,8 +65,8 @@ type NavigationRootProps = {
 
 let previousFullstoryPath: string | undefined;
 
-function trackFullstoryPageView(state: NavigationState) {
-    const currentPath = getPathFromState(state);
+function trackFullstoryPageView(state: NavigationState, path?: string) {
+    const currentPath = path ?? getPathFromState(state);
     const isTransitionRoute = currentPath.startsWith(`/${ROUTES.TRANSITION_BETWEEN_APPS}`);
     const focusedRouteName = findFocusedRoute(state)?.name;
     if (!focusedRouteName || isTransitionRoute) {
@@ -123,7 +123,7 @@ function parseAndLogRoute(state: NavigationState, authenticated: boolean) {
         }
     }
 
-    trackFullstoryPageView(state);
+    trackFullstoryPageView(state, currentPath);
 }
 
 /** Guided setup screens that useOnboardingFlowRouter reopens on its own. Test Drive and the join-workspace task screens are not among them. */

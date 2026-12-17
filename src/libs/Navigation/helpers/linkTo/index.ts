@@ -188,7 +188,7 @@ export default function linkTo(navigation: NavigationContainerRef<RootNavigatorP
     // This is the state generated with the default getStateFromPath function.
     // It won't include the whole state that will be generated for this path but the focused route will be correct.
     // It is necessary because getActionFromState will generate RESET action for whole state generated with our custom getStateFromPath function.
-    const stateFromPath = getStateFromPath(normalizedPathAfterRedirection);
+    const stateFromPath = getStateFromPath(normalizedPathAfterRedirection, true);
     const currentState = navigation.getRootState();
 
     const focusedRouteFromPath = findFocusedRoute(stateFromPath);
