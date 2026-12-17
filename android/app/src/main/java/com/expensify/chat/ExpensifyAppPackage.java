@@ -23,6 +23,7 @@ public class ExpensifyAppPackage implements ReactPackage {
 
         modules.add(new AppStateTrackerModule(reactContext));
         modules.add(new GpsTripServiceModule(reactContext));
+        modules.add(new TabIconRasterizerModule(reactContext));
 
         return modules;
     }

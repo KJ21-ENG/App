@@ -21,6 +21,7 @@ import {useSharedValue} from 'react-native-reanimated';
 import type {GPSMapViewContentProps} from './MapViewTypes';
 
 import Compass from './Compass';
+import ensureMapboxInitialized from './ensureMapboxInitialized';
 import GPSDirection from './GPSDirection';
 import GPSWaypointLayer from './GPSWaypointLayer';
 import LayerOrderAnchors from './LayerOrderAnchors';
@@ -57,6 +58,7 @@ function GPSMapViewContent({
     const singlePointCoordinate = utils.getSinglePointCoordinate(waypoints?.map((waypoint) => waypoint.coordinate) ?? [], directionCoordinates);
 
     const {translate, preferredLocale} = useLocalize();
+    ensureMapboxInitialized();
     useMapboxLanguage(preferredLocale);
     const styles = useThemeStyles();
     const theme = useTheme();

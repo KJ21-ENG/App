@@ -36,9 +36,15 @@ public class BootSplashModule extends ReactContextBaseJavaModule implements Life
   public static final String NAME = "BootSplash";
   private static final BootSplashQueue<Promise> mPromiseQueue = new BootSplashQueue<>();
   private static boolean mShouldKeepOnScreen = true;
+  private static boolean mHidePending = false;
+  private static boolean mIsDismissing = false;
+  private static final long NATIVE_FADE_DURATION_MS = 120L;
 
   @Nullable
   private static BootSplashDialog mDialog = null;
+
+  @Nullable
+  private static Runnable mPendingHideRunnable = null;
 
   public BootSplashModule(ReactApplicationContext reactContext) {
     super(reactContext);
@@ -54,6 +60,9 @@ public class BootSplashModule extends ReactContextBaseJavaModule implements Life
   @Override
   public void onHostDestroy() {
     mShouldKeepOnScreen = false;
+    mHidePending = false;
+    mIsDismissing = false;
+    mPendingHideRunnable = null;
     clearPromiseQueue();
 
     if (mDialog != null) {
@@ -142,6 +151,9 @@ public class BootSplashModule extends ReactContextBaseJavaModule implements Life
         });
     }
 
+    mShouldKeepOnScreen = true;
+    mHidePending = false;
+    mIsDismissing = false;
     mDialog = new BootSplashDialog(activity, R.style.BootTheme);
 
     UiThreadUtil.runOnUiThread(new Runnable() {
@@ -151,6 +163,12 @@ public class BootSplashModule extends ReactContextBaseJavaModule implements Life
           @Override
           public void run() {
             mShouldKeepOnScreen = false;
+            if (mHidePending && mPendingHideRunnable != null) {
+              Runnable runnable = mPendingHideRunnable;
+              mPendingHideRunnable = null;
+              mHidePending = false;
+              runnable.run();
+            }
           }
         });
       }
@@ -189,17 +207,35 @@ public class BootSplashModule extends ReactContextBaseJavaModule implements Life
       return;
     }
 
-    dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+    final Runnable finishDismiss = new Runnable() {
       @Override
-      public void onDismiss(DialogInterface d) {
-        callback.run();
-      }
-    });
+      public void run() {
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+          @Override
+          public void onDismiss(DialogInterface d) {
+            callback.run();
+          }
+        });
 
-    try {
-      dialog.dismiss();
-    } catch (Exception exception) {
-      callback.run();
+        try {
+          dialog.dismiss();
+        } catch (Exception exception) {
+          callback.run();
+        }
+      }
+    };
+
+    final android.view.Window window = dialog.getWindow();
+    final View decorView = window != null ? window.getDecorView() : null;
+    if (decorView != null) {
+      decorView
+        .animate()
+        .alpha(0f)
+        .setDuration(NATIVE_FADE_DURATION_MS)
+        .withEndAction(finishDismiss)
+        .start();
+    } else {
+      finishDismiss.run();
     }
   }
 
@@ -218,7 +254,18 @@ public class BootSplashModule extends ReactContextBaseJavaModule implements Life
       public void run() {
         final Activity activity = getReactApplicationContext().getCurrentActivity();
 
-        if (mShouldKeepOnScreen || activity == null || activity.isFinishing() || activity.isDestroyed()) {
+        if (mShouldKeepOnScreen) {
+          mHidePending = true;
+          mPendingHideRunnable = new Runnable() {
+            @Override
+            public void run() {
+              hideAndClearPromiseQueue();
+            }
+          };
+          return;
+        }
+
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
           final Timer timer = new Timer();
 
           timer.schedule(new TimerTask() {
@@ -229,12 +276,15 @@ public class BootSplashModule extends ReactContextBaseJavaModule implements Life
             }
           }, 100);
         } else if (mDialog == null) {
+          mIsDismissing = false;
           clearPromiseQueue();
-        } else {
+        } else if (!mIsDismissing) {
+          mIsDismissing = true;
           dismissDialog(mDialog, new Runnable() {
             @Override
             public void run() {
               mDialog = null;
+              mIsDismissing = false;
               clearPromiseQueue();
             }
           });

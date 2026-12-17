@@ -103,6 +103,12 @@ android {
       noCompress += ["bundle"]
     }
 
+    packaging {
+        dex {
+            useLegacyPackaging = false
+        }
+    }
+
     ndkVersion rootProject.ext.ndkVersion
 
     buildToolsVersion rootProject.ext.buildToolsVersion

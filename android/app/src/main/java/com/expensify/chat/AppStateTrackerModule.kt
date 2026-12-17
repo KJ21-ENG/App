@@ -1,10 +1,15 @@
 package com.expensify.chat
 
+import androidx.startup.AppInitializer
+import androidx.startup.Initializer
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.UiThreadUtil
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 import com.expensify.chat.MainActivity
 
@@ -14,6 +19,10 @@ import com.expensify.chat.MainActivity
 class AppStateTrackerModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(
     reactContext
 ) {
+    companion object {
+        private val mapboxInitialized = AtomicBoolean(false)
+    }
+
     override fun getName(): String = "AppStateTracker"
 
     @ReactMethod
@@ -35,5 +44,47 @@ class AppStateTrackerModule(reactContext: ReactApplicationContext) : ReactContex
         UiThreadUtil.runOnUiThread {
             reactApplicationContext.getCurrentActivity()?.reportFullyDrawn()
         }
+    }
+
+    /**
+     * Lazily initializes Mapbox Maps & Common SDKs on demand (removed from eager androidx.startup
+     * so 19 MB of Mapbox native libraries and 729 static constructors do not block cold start).
+     */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun ensureMapboxInitialized(): Boolean {
+        if (mapboxInitialized.get()) {
+            return true
+        }
+        val appContext = reactApplicationContext.applicationContext
+        val initBlock = {
+            if (mapboxInitialized.compareAndSet(false, true)) {
+                try {
+                    @Suppress("UNCHECKED_CAST")
+                    val clazz = Class.forName("com.mapbox.maps.loader.MapboxMapsInitializer") as Class<out Initializer<*>>
+                    AppInitializer.getInstance(appContext).initializeComponent(clazz)
+                } catch (e: Throwable) {
+                    mapboxInitialized.set(false)
+                    android.util.Log.w("AppStateTracker", "Lazy Mapbox init failed: ${e.message}")
+                }
+            }
+        }
+        if (UiThreadUtil.isOnUiThread()) {
+            initBlock()
+        } else {
+            val latch = CountDownLatch(1)
+            UiThreadUtil.runOnUiThread {
+                try {
+                    initBlock()
+                } finally {
+                    latch.countDown()
+                }
+            }
+            try {
+                latch.await(5, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        return mapboxInitialized.get()
     }
 }

@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import androidx.multidex.MultiDexApplication
+import androidx.work.Configuration as WorkManagerConfiguration
 import com.expensify.chat.bootsplash.BootSplashPackage
 import com.expensify.chat.navbar.NavBarManagerPackage
 import com.expensify.chat.shortcutManagerModule.ShortcutManagerPackage
@@ -23,15 +24,17 @@ import com.facebook.react.ReactPackage
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.load
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
-import com.facebook.react.modules.i18nmanager.I18nUtil
 import com.facebook.react.soloader.OpenSourceMergedSoMapping
 import com.facebook.soloader.SoLoader
 import expo.modules.ApplicationLifecycleDispatcher
 import java.lang.ref.WeakReference
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 
-class MainApplication : MultiDexApplication(), ReactApplication {
+class MainApplication : MultiDexApplication(), ReactApplication, WorkManagerConfiguration.Provider {
     private var plaidLinkActivity: WeakReference<Activity>? = null
+
+    override fun getWorkManagerConfiguration(): WorkManagerConfiguration =
+        WorkManagerConfiguration.Builder().build()
 
     override val reactHost: ReactHost by lazy {
         getDefaultReactHost(
@@ -51,6 +54,39 @@ class MainApplication : MultiDexApplication(), ReactApplication {
 
     override fun onCreate() {
         super.onCreate()
+
+        if (isOnfidoProcess()) {
+            return
+        }
+
+        // Increase SQLite DB write size before Onyx/SQLite initializes
+        try {
+            val field = CursorWindow::class.java.getDeclaredField("sCursorWindowSize")
+            field.isAccessible = true
+            field[null] = 100 * 1024 * 1024 //the 100MB is the new size
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        // Install certificate pinning for React Native's shared OkHttp client (covers fetch(),
+        // react-native-blob-util, etc.). Must run before any networking starts.
+        CertificatePinning.install()
+        // This is the entrypoint for prefetching with `react-native-nitro-fetch`.
+        try {
+            AutoPrefetcher.prefetchOnStart(this)
+        } catch (_: Throwable) {
+            System.err.println("Error initializing Nitro `AutoPrefetcher`")
+        }
+
+        // Start React Native and pre-warm ReactHost immediately so Hermes + JS bundle load
+        // overlaps with custom fonts, Activity creation, and window inflation.
+        loadReactNative(this)
+        reactHost.start()
+
+        // Initialize Sentry native SDK off the main thread so it does not stall first Activity creation.
+        Thread({
+            SentryNativeSDKManager.initialize(this)
+        }, "SentryNativeInit").start()
 
         // Plaid's LinkActivity calls setRequestedOrientation(PORTRAIT) in its own onCreate(),
         // which forces the UI to portrait even when the device is in landscape. We override it
@@ -75,43 +111,12 @@ class MainApplication : MultiDexApplication(), ReactApplication {
             }
         })
 
+        ReactFontManager.getInstance().addCustomFont(this, "Expensify Neue", R.font.expensify_neue)
         ReactFontManager.getInstance().addCustomFont(this, "Custom Emoji Font", R.font.custom_emoji_font)
         ReactFontManager.getInstance().addCustomFont(this, "Expensify New Kansas", R.font.expensify_new_kansas)
-        ReactFontManager.getInstance().addCustomFont(this, "Expensify Neue", R.font.expensify_neue)
         ReactFontManager.getInstance().addCustomFont(this, "Expensify Mono", R.font.expensify_mono)
 
-        if (isOnfidoProcess()) {
-            return
-        }
-
-        // Initialize Sentry before any native telemetry (e.g. certificate pinning monitor reports).
-        SentryNativeSDKManager.initialize(this)
-
-        // Install certificate pinning for React Native's shared OkHttp client (covers fetch(),
-        // react-native-blob-util, etc.). Must run before any networking starts.
-        CertificatePinning.install()
-        // This is the entrypoint for prefetching with `react-native-nitro-fetch`.
-        try {
-            AutoPrefetcher.prefetchOnStart(this)
-        } catch (_: Throwable) {
-            System.err.println("Error initializing Nitro `AutoPrefetcher`")
-        }
-
-        loadReactNative(this)
-
-        // Force the app to LTR mode.
-        val sharedI18nUtilInstance = I18nUtil.instance
-        sharedI18nUtilInstance.allowRTL(applicationContext, false)
-
-        // Increase SQLite DB write size
-        try {
-            val field = CursorWindow::class.java.getDeclaredField("sCursorWindowSize")
-            field.isAccessible = true
-            field[null] = 100 * 1024 * 1024 //the 100MB is the new size
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        ApplicationLifecycleDispatcher.onApplicationCreate(this);
+        ApplicationLifecycleDispatcher.onApplicationCreate(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -133,11 +138,14 @@ class MainApplication : MultiDexApplication(), ReactApplication {
     }
 
     private fun isOnfidoProcess(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return Application.getProcessName()?.endsWith(":entrust_idv_process") == true
+        }
         val pid = Process.myPid()
         val manager = this.getSystemService(ACTIVITY_SERVICE) as ActivityManager
 
-        return manager.runningAppProcesses.any {
+        return manager.runningAppProcesses?.any {
             it.pid == pid && it.processName.endsWith(":entrust_idv_process")
-        }
+        } == true
     }
 }

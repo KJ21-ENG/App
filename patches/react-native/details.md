@@ -355,3 +355,11 @@
 - E/App issue: https://github.com/Expensify/App/issues/104772
 - PR introducing patch: follow-up to https://github.com/Expensify/App/pull/106742
 - Removal: drop this patch once React Native can convert a pasted HTML item before insertion and return the result to the originating view.
+
+### [react-native+0.88.1+042+drop-eager-uimanager-constants.patch](react-native+0.88.1+042+drop-eager-uimanager-constants.patch)
+
+- Reason: Drops the eager copy of legacy interop ViewManager constants onto `UIManager` at `BridgelessUIManager.js` module evaluation time, which triggered a synchronous native reflection pass over every eager ViewManager before the first screen renders on Android. Supported APIs (`getViewManagerConfig`, `getConstants`, `getConstantsForViewManager`) continue to fetch on demand.
+- Upstream PR/issue: experimental startup optimization benchmark.
+- E/App issue: TBD.
+- PR introducing patch: experimental scratch benchmark.
+- Removal: drop once React Native stops eagerly copying legacy interop constants onto `UIManager` on bridgeless startup.

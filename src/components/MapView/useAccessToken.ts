@@ -1,6 +1,8 @@
 import {setAccessToken} from '@rnmapbox/maps';
 import {useEffect, useState} from 'react';
 
+import ensureMapboxInitialized from './ensureMapboxInitialized';
+
 type UseAccessTokenProps = {
     accessToken: string;
 };
@@ -19,6 +21,7 @@ function useAccessToken({accessToken}: UseAccessTokenProps) {
         }
 
         let ignore = false;
+        ensureMapboxInitialized();
         setAccessToken(accessToken).then((token) => {
             if (ignore || !token) {
                 return;

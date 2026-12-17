@@ -6,12 +6,14 @@ import type {Locale} from '@src/CONST/LOCALES';
 import {setLanguage} from '@rnmapbox/maps';
 import {useEffect} from 'react';
 
+import ensureMapboxInitialized from './ensureMapboxInitialized';
 import utils from './utils';
 
 function useMapboxLanguage(preferredLocale: Locale | undefined) {
     const language = utils.getMapboxLanguage(preferredLocale) ?? null;
 
     useEffect(() => {
+        ensureMapboxInitialized();
         setLanguage(language).catch((error: unknown) => {
             Log.warn('Failed to set Mapbox language', {language, error});
         });

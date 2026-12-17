@@ -31,6 +31,7 @@ import type {MapViewProps} from './MapViewTypes';
 
 import Compass from './Compass';
 import Directions from './Directions';
+import ensureMapboxInitialized from './ensureMapboxInitialized';
 import MapMarkerIcon from './MapMarkerIcon';
 import PendingMapView from './PendingMapView';
 import responder from './responder';
@@ -76,6 +77,7 @@ function MapView({
     const [userInteractedWithMap, setUserInteractedWithMap] = useState(false);
     const [isWaypointsNextCenterTarget, setIsWaypointsNextCenterTarget] = useState(false);
     const shouldInitializeCurrentPosition = useRef(true);
+    ensureMapboxInitialized();
     const isAccessTokenReady = useAccessToken({accessToken});
     useMapboxLanguage(preferredLocale);
 

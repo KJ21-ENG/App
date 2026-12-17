@@ -1,0 +1,35 @@
+diff --git a/node_modules/react-native/Libraries/ReactNative/BridgelessUIManager.js b/node_modules/react-native/Libraries/ReactNative/BridgelessUIManager.js
+--- a/node_modules/react-native/Libraries/ReactNative/BridgelessUIManager.js
++++ b/node_modules/react-native/Libraries/ReactNative/BridgelessUIManager.js
+@@ -14,7 +14,6 @@
+ import type {UIManagerJSInterface} from '../Types/UIManagerJSInterface';
+ 
+ import {unstable_hasComponent} from '../NativeComponent/NativeComponentRegistryUnstable';
+-import defineLazyObjectProperty from '../Utilities/defineLazyObjectProperty';
+ import Platform from '../Utilities/Platform';
+ import {getFabricUIManager} from './FabricUIManager';
+ import nullthrows from 'nullthrows';
+@@ -396,19 +395,9 @@
+   },
+ };
+ 
+-if (getUIManagerConstants) {
+-  Object.keys(getUIManagerConstantsCached()).forEach(viewConfigName => {
+-    UIManagerJS[viewConfigName] = getUIManagerConstantsCached()[viewConfigName];
+-  });
+-
+-  if (UIManagerJS.getConstants().ViewManagerNames) {
+-    UIManagerJS.getConstants().ViewManagerNames.forEach(viewManagerName => {
+-      defineLazyObjectProperty(UIManagerJS, viewManagerName, {
+-        get: () =>
+-          nullthrows(UIManagerJS.getConstantsForViewManager)(viewManagerName),
+-      });
+-    });
+-  }
+-}
++// [Expensify] Skip eager copy of legacy interop constants onto UIManager at module evaluation.
++// Copying them triggered a synchronous native reflection pass over every eager ViewManager before
++// the first screen. Supported APIs (getViewManagerConfig, getConstants, getConstantsForViewManager)
++// fetch on demand.
+ 
+ export default UIManagerJS;
