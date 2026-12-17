@@ -1,3 +1,5 @@
+import {isRecord} from '@libs/ObjectUtils';
+
 import variables from '@styles/variables';
 
 import type {NativeBottomTabIcon, NativeBottomTabNavigationOptions} from '@react-navigation/bottom-tabs/unstable';
@@ -59,30 +61,28 @@ type TabIconFrame = {
     labelTop: number;
 };
 
-type TabIconRasterizerNativeModule = {
-    rasterizeTabIcon?: (
-        cacheKey: string,
-        canvasWidth: number,
-        canvasHeight: number,
-        glyphPaths: ReadonlyArray<{d: string; isEvenOdd?: boolean}>,
-        glyphViewBoxSize: number,
-        contentLeft: number,
-        contentTop: number,
-        contentSize: number,
-        color: string,
-        dotColor: string | null,
-        dotCenterX: number,
-        dotCenterY: number,
-        dotRadius: number,
-        dotCutoutRadius: number,
-        accessoryPaths: ReadonlyArray<{d: string; isEvenOdd?: boolean}> | null,
-        accessoryViewBoxSize: number,
-        accessoryLeft: number,
-        accessoryTop: number,
-        accessorySize: number,
-        accessoryColor: string | null,
-        accessoryCutoutPx: number,
-    ) => string | null;
+type RasterizeOptions = {
+    cacheKey: string;
+    canvasWidth: number;
+    canvasHeight: number;
+    glyphPaths: ReadonlyArray<{d: string; isEvenOdd?: boolean}>;
+    glyphViewBoxSize: number;
+    contentLeft: number;
+    contentTop: number;
+    contentSize: number;
+    color: string;
+    dotColor: string | null;
+    dotCenterX: number;
+    dotCenterY: number;
+    dotRadius: number;
+    dotCutoutRadius: number;
+    accessoryPaths: ReadonlyArray<{d: string; isEvenOdd?: boolean}> | null;
+    accessoryViewBoxSize: number;
+    accessoryLeft: number;
+    accessoryTop: number;
+    accessorySize: number;
+    accessoryColor: string | null;
+    accessoryCutoutPx: number;
 };
 
 const ACCESSORY_GLYPH_SCALE = 0.5;
@@ -138,12 +138,16 @@ function getTabIconFrame(
     };
 }
 
-function drawTabIcon(layout: TabIconLayout, params: TabIconParams, cacheKey: string): NativeBottomTabIcon | undefined {
-    const nativeRasterizer = NativeModules.TabIconRasterizer as TabIconRasterizerNativeModule | undefined;
-    if (!nativeRasterizer?.rasterizeTabIcon) {
-        return undefined;
+function invokeNativeRasterizer(options: RasterizeOptions): string | null {
+    const nativeModule: unknown = NativeModules.TabIconRasterizer;
+    if (!isRecord(nativeModule) || typeof nativeModule.rasterizeTabIcon !== 'function') {
+        return null;
     }
+    const result: unknown = nativeModule.rasterizeTabIcon.call(nativeModule, options);
+    return typeof result === 'string' ? result : null;
+}
 
+function drawTabIcon(layout: TabIconLayout, params: TabIconParams, cacheKey: string): NativeBottomTabIcon | undefined {
     const {name, color, dotColor, accessory, reservesAccessory} = params;
     const scale = PixelRatio.get();
     const contentSize = layout.glyphSize * scale;
@@ -193,17 +197,17 @@ function drawTabIcon(layout: TabIconLayout, params: TabIconParams, cacheKey: str
         }
     }
 
-    const uri = nativeRasterizer.rasterizeTabIcon(
-        `${scale}|${cacheKey}`,
+    const uri = invokeNativeRasterizer({
+        cacheKey: `${scale}|${cacheKey}`,
         canvasWidth,
         canvasHeight,
-        glyph.paths,
-        glyph.viewBoxSize,
+        glyphPaths: glyph.paths,
+        glyphViewBoxSize: glyph.viewBoxSize,
         contentLeft,
         contentTop,
         contentSize,
         color,
-        dotColor ?? null,
+        dotColor: dotColor ?? null,
         dotCenterX,
         dotCenterY,
         dotRadius,
@@ -215,7 +219,7 @@ function drawTabIcon(layout: TabIconLayout, params: TabIconParams, cacheKey: str
         accessorySize,
         accessoryColor,
         accessoryCutoutPx,
-    );
+    });
 
     if (!uri) {
         return undefined;

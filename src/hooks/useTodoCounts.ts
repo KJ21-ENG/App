@@ -3,7 +3,7 @@ import {getTodosReportsAndTransactions, isEmptySubmitReport, sortTodoReportsBySe
 import CONST from '@src/CONST';
 import type {Report} from '@src/types/onyx';
 
-import {useRef} from 'react';
+import {useState} from 'react';
 
 import useTodoClassificationParams from './useTodoClassificationParams';
 
@@ -62,15 +62,12 @@ function getTodoCounts({reportsToSubmit, reportsToApprove, reportsToPay, reports
 function useTodoCounts(enabled = true, shouldExcludeEmptySubmitReports = false): TodoCountsResult {
     const todoClassificationParams = useTodoClassificationParams();
 
-    // Holds the most recent result so a frozen (inactive) consumer can keep returning it without recomputing
-    // and without forcing a render-phase setState double-render on initial mount.
-    const frozenRef = useRef<TodoCountsResult | null>(null);
+    // Holds the most recent result so a frozen (inactive) consumer can keep returning it without recomputing.
+    const [frozen, setFrozen] = useState<TodoCountsResult | null>(null);
 
     // While frozen, reuse the last captured result and skip the expensive classification below.
-    // eslint-disable-next-line react-hooks/refs -- intentional render-time cache read to avoid synchronous setState double-renders
-    if (!enabled && frozenRef.current) {
-        // eslint-disable-next-line react-hooks/refs
-        return frozenRef.current;
+    if (!enabled && frozen) {
+        return frozen;
     }
 
     const {reportsToSubmit, reportsToApprove, reportsToPay, reportsToExport, transactionsByReportID} = getTodosReportsAndTransactions(todoClassificationParams);
@@ -89,18 +86,17 @@ function useTodoCounts(enabled = true, shouldExcludeEmptySubmitReports = false):
 
     const value = {counts, reportIDs};
 
-    // eslint-disable-next-line react-hooks/refs
-    const prev = frozenRef.current;
-    const hasChanged = !prev || TODO_KEYS.some((key) => prev.counts[key] !== counts[key] || !areReportIDListsEqual(prev.reportIDs[key], reportIDs[key]));
+    // Capture the latest result so it can be returned verbatim once the consumer freezes. Only re-store when a
+    // count or report ID list actually changes, so the setState-during-render can't loop.
+    const hasChanged = !frozen || TODO_KEYS.some((key) => frozen.counts[key] !== counts[key] || !areReportIDListsEqual(frozen.reportIDs[key], reportIDs[key]));
     if (hasChanged) {
-        // eslint-disable-next-line react-hooks/refs
-        frozenRef.current = value;
+        setFrozen(value);
         return value;
     }
 
     // Nothing changed — return the previously stored object so consumers keep a stable reference and
     // memoized children don't re-render on unrelated Onyx writes to the subscribed collections.
-    return prev;
+    return frozen;
 }
 
 export default useTodoCounts;

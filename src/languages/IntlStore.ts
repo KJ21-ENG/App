@@ -70,9 +70,11 @@ class IntlStore {
      */
     private static cache = new Map<Locale, Map<string, unknown>>();
 
-    private static setRawTranslations(locale: Locale, raw: Record<string, unknown>) {
-        this.rawCache.set(locale, raw);
-        this.cache.set(locale, new Map());
+    private static setRawTranslations(locale: Locale, raw: unknown) {
+        if (isRecord(raw)) {
+            this.rawCache.set(locale, raw);
+            this.cache.set(locale, new Map());
+        }
     }
 
     /**
@@ -92,7 +94,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./de').then((module: DynamicModule<typeof de>) => {
-                          this.setRawTranslations(LOCALES.DE, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.DE, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/de').then((module) => {
                           this.dateUtilsCache.set(LOCALES.DE, module.de);
@@ -106,7 +108,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./el').then((module: DynamicModule<typeof el>) => {
-                          this.setRawTranslations(LOCALES.EL, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.EL, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/el').then((module) => {
                           this.dateUtilsCache.set(LOCALES.EL, module.el);
@@ -120,7 +122,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./en').then((module: DynamicModule<typeof en>) => {
-                          this.setRawTranslations(LOCALES.EN, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.EN, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/en-US').then((module) => {
                           this.dateUtilsCache.set(LOCALES.EN, module.enUS);
@@ -134,7 +136,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./es').then((module: DynamicModule<typeof es>) => {
-                          this.setRawTranslations(LOCALES.ES, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.ES, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/es').then((module) => {
                           this.dateUtilsCache.set(LOCALES.ES, module.es);
@@ -148,7 +150,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./fr').then((module: DynamicModule<typeof fr>) => {
-                          this.setRawTranslations(LOCALES.FR, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.FR, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/fr').then((module) => {
                           this.dateUtilsCache.set(LOCALES.FR, module.fr);
@@ -162,7 +164,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./it').then((module: DynamicModule<typeof it>) => {
-                          this.setRawTranslations(LOCALES.IT, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.IT, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/it').then((module) => {
                           this.dateUtilsCache.set(LOCALES.IT, module.it);
@@ -176,7 +178,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./ja').then((module: DynamicModule<typeof ja>) => {
-                          this.setRawTranslations(LOCALES.JA, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.JA, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/ja').then((module) => {
                           this.dateUtilsCache.set(LOCALES.JA, module.ja);
@@ -190,7 +192,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./nl').then((module: DynamicModule<typeof nl>) => {
-                          this.setRawTranslations(LOCALES.NL, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.NL, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/nl').then((module) => {
                           this.dateUtilsCache.set(LOCALES.NL, module.nl);
@@ -204,7 +206,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./pl').then((module: DynamicModule<typeof pl>) => {
-                          this.setRawTranslations(LOCALES.PL, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.PL, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/pl').then((module) => {
                           this.dateUtilsCache.set(LOCALES.PL, module.pl);
@@ -218,7 +220,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./pt-BR').then((module: DynamicModule<typeof ptBR>) => {
-                          this.setRawTranslations(LOCALES.PT_BR, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.PT_BR, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/pt-BR').then((module) => {
                           this.dateUtilsCache.set(LOCALES.PT_BR, module.ptBR);
@@ -232,7 +234,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./zh-hans').then((module: DynamicModule<typeof zhHans>) => {
-                          this.setRawTranslations(LOCALES.ZH_HANS, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
+                          this.setRawTranslations(LOCALES.ZH_HANS, extractModuleDefaultExport(module));
                       }),
                       import('date-fns/locale/zh-CN').then((module) => {
                           this.dateUtilsCache.set(LOCALES.ZH_HANS, module.zhCN);

@@ -4,7 +4,7 @@ import IntlStore from '@src/languages/IntlStore';
 import ONYXKEYS from '@src/ONYXKEYS';
 import type Locale from '@src/types/onyx/Locale';
 
-import {InteractionManager, Linking} from 'react-native';
+import {Linking} from 'react-native';
 import Onyx from 'react-native-onyx';
 
 import {getDevicePreferredLocale} from './Localize';
@@ -24,14 +24,16 @@ let didStartPreload = false;
  */
 function getSharedInitialURL(): Promise<string | null> {
     if (!sharedInitialURLPromise) {
-        sharedInitialURLPromise = Linking.getInitialURL().catch(() => null);
+        sharedInitialURLPromise = Linking.getInitialURL()
+            .then((url) => url ?? null)
+            .catch(() => null);
     }
     return sharedInitialURLPromise;
 }
 
 /**
  * Schedules non-critical background startup work to run after the boot splash has hidden and
- * first-screen interactions settle. Includes a safety timer for headless background wake-ups.
+ * first-screen frames settle. Includes a safety timer for headless background wake-ups.
  */
 function schedulePostSplashWork(task: PostSplashTask): void {
     if (postSplashFlushed) {
@@ -70,13 +72,9 @@ function flushPostSplashWork(): void {
         }
     };
 
-    if (typeof InteractionManager?.runAfterInteractions === 'function') {
-        InteractionManager.runAfterInteractions(() => {
-            setTimeout(runBatch, 0);
-        });
-    } else {
+    requestAnimationFrame(() => {
         setTimeout(runBatch, 0);
-    }
+    });
 }
 
 /**

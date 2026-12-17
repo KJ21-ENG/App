@@ -1,8 +1,6 @@
-import {NativeModules, Platform} from 'react-native';
+import {isRecord} from '@libs/ObjectUtils';
 
-type AppStateTrackerNativeModule = {
-    ensureMapboxInitialized?: () => boolean;
-};
+import {NativeModules, Platform} from 'react-native';
 
 let initialized = false;
 
@@ -13,9 +11,9 @@ function ensureMapboxInitialized(): void {
     if (initialized || Platform.OS !== 'android') {
         return;
     }
-    const appStateTracker = NativeModules.AppStateTracker as AppStateTrackerNativeModule | undefined;
-    if (appStateTracker?.ensureMapboxInitialized) {
-        initialized = appStateTracker.ensureMapboxInitialized();
+    const appStateTracker: unknown = NativeModules.AppStateTracker;
+    if (isRecord(appStateTracker) && typeof appStateTracker.ensureMapboxInitialized === 'function') {
+        initialized = Boolean(appStateTracker.ensureMapboxInitialized.call(appStateTracker));
     } else {
         initialized = true;
     }

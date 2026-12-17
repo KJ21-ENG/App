@@ -1,5 +1,4 @@
 import React, {startTransition, useEffect, useState} from 'react';
-import {InteractionManager} from 'react-native';
 
 import useCloudflareChallengeModal from './components/CloudflareChallengeModal/useCloudflareChallengeModal';
 import DelegateNoAccessModalProvider from './components/DelegateNoAccessModalProvider';
@@ -25,11 +24,11 @@ function GlobalModals() {
     const isAuthenticated = useIsAuthenticated();
     useCloudflareChallengeModal();
 
-    // Defer loading the context menu and rare-condition modals until after splash hide and first interactions
+    // Defer loading the context menu and rare-condition modals until after splash hide and first frame
     // settle (Android/Hermes polyfills requestIdleCallback as setTimeout(cb, 1), which fired too early).
     useEffect(() => {
         let timerId: ReturnType<typeof setTimeout> | undefined;
-        const interactionTask = InteractionManager.runAfterInteractions(() => {
+        const rafId = requestAnimationFrame(() => {
             timerId = setTimeout(() => {
                 startTransition(() => {
                     setShouldRenderContextMenu(true);
@@ -38,7 +37,7 @@ function GlobalModals() {
             }, 300);
         });
         return () => {
-            interactionTask.cancel();
+            cancelAnimationFrame(rafId);
             if (timerId) {
                 clearTimeout(timerId);
             }

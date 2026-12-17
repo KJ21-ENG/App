@@ -12,6 +12,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.ReadableMap
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -139,29 +140,29 @@ class TabIconRasterizerModule(reactContext: ReactApplicationContext) : ReactCont
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun rasterizeTabIcon(
-        cacheKey: String,
-        canvasWidth: Int,
-        canvasHeight: Int,
-        glyphPaths: ReadableArray,
-        glyphViewBoxSize: Double,
-        contentLeft: Double,
-        contentTop: Double,
-        contentSize: Double,
-        color: String,
-        dotColor: String?,
-        dotCenterX: Double,
-        dotCenterY: Double,
-        dotRadius: Double,
-        dotCutoutRadius: Double,
-        accessoryPaths: ReadableArray?,
-        accessoryViewBoxSize: Double,
-        accessoryLeft: Double,
-        accessoryTop: Double,
-        accessorySize: Double,
-        accessoryColor: String?,
-        accessoryCutoutPx: Double,
-    ): String? {
+    fun rasterizeTabIcon(options: ReadableMap): String? {
+        val cacheKey = options.getString("cacheKey") ?: return null
+        val canvasWidth = options.getInt("canvasWidth")
+        val canvasHeight = options.getInt("canvasHeight")
+        val glyphPaths = options.getArray("glyphPaths") ?: return null
+        val glyphViewBoxSize = options.getDouble("glyphViewBoxSize")
+        val contentLeft = options.getDouble("contentLeft")
+        val contentTop = options.getDouble("contentTop")
+        val contentSize = options.getDouble("contentSize")
+        val color = options.getString("color") ?: return null
+        val dotColor = if (options.hasKey("dotColor") && !options.isNull("dotColor")) options.getString("dotColor") else null
+        val dotCenterX = if (options.hasKey("dotCenterX")) options.getDouble("dotCenterX") else 0.0
+        val dotCenterY = if (options.hasKey("dotCenterY")) options.getDouble("dotCenterY") else 0.0
+        val dotRadius = if (options.hasKey("dotRadius")) options.getDouble("dotRadius") else 0.0
+        val dotCutoutRadius = if (options.hasKey("dotCutoutRadius")) options.getDouble("dotCutoutRadius") else 0.0
+        val accessoryPaths = if (options.hasKey("accessoryPaths") && !options.isNull("accessoryPaths")) options.getArray("accessoryPaths") else null
+        val accessoryViewBoxSize = if (options.hasKey("accessoryViewBoxSize")) options.getDouble("accessoryViewBoxSize") else 0.0
+        val accessoryLeft = if (options.hasKey("accessoryLeft")) options.getDouble("accessoryLeft") else 0.0
+        val accessoryTop = if (options.hasKey("accessoryTop")) options.getDouble("accessoryTop") else 0.0
+        val accessorySize = if (options.hasKey("accessorySize")) options.getDouble("accessorySize") else 0.0
+        val accessoryColor = if (options.hasKey("accessoryColor") && !options.isNull("accessoryColor")) options.getString("accessoryColor") else null
+        val accessoryCutoutPx = if (options.hasKey("accessoryCutoutPx")) options.getDouble("accessoryCutoutPx") else 0.0
+
         if (canvasWidth <= 0 || canvasHeight <= 0) {
             return null
         }
