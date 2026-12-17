@@ -1,4 +1,5 @@
 import Log from '@libs/Log';
+import {schedulePostSplashWork} from '@libs/startupPreload';
 import {startSpan} from '@libs/telemetry/activeSpans';
 import {startFrameDropMonitor} from '@libs/telemetry/frameDrops/frameDropMonitor';
 import {setNativeAppStartTime} from '@libs/telemetry/nativeAppStartTime';
@@ -87,7 +88,7 @@ function reportStartupMarkers(startupSpan: Span, nativeAppStartTimeMs: number) {
 
 export default function (): void {
     setupSentry();
-    startFrameDropMonitor();
+    schedulePostSplashWork(startFrameDropMonitor);
 
     let nativeAppStartTimeMs: number | undefined;
     try {

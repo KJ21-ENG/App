@@ -20,7 +20,6 @@ const [SessionProvider, , useSession] = createOnyxContext(ONYXKEYS.SESSION);
 const [ReportTransactionsAndViolationsProvider, , useAllReportsTransactionsAndViolations] = createOnyxContext(ONYXKEYS.DERIVED.REPORT_TRANSACTIONS_AND_VIOLATIONS);
 const [CardListProvider, , useCardList] = createOnyxContext(ONYXKEYS.CARD_LIST);
 const [WorkspaceCardListProvider, , useWorkspaceCardList] = createOnyxContext(ONYXKEYS.COLLECTION.WORKSPACE_CARDS_LIST);
-const [OnboardingValuesProvider, ,] = createOnyxContext(ONYXKEYS.NVP_ONBOARDING);
 
 type OnyxListItemProviderProps = {
     children: React.ReactNode;
@@ -39,7 +38,6 @@ function OnyxListItemProvider(props: OnyxListItemProviderProps) {
                 ReportTransactionsAndViolationsProvider,
                 CardListProvider,
                 WorkspaceCardListProvider,
-                OnboardingValuesProvider,
                 ActivePolicyProvider,
             ]}
         >

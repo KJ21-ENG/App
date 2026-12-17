@@ -1,15 +1,21 @@
+import {schedulePostSplashWork} from '@libs/startupPreload';
+
 import type IntlPolyfill from './types';
 
 import polyfillDateTimeFormatRange from './polyfillDateTimeFormatRange';
 import polyfillListFormat from './polyfillListFormat';
 
+let areSecondaryIntlPolyfillsInstalled = false;
+
 /**
- * Polyfill the Intl API, always performed for native devices.
+ * Installs FormatJS Locale, PluralRules, and ListFormat polyfills + English locale data on demand
+ * on Android instead of running synchronously during cold-start boot.
  */
-const intlPolyfill: IntlPolyfill = () => {
-    // Native devices require extra polyfills which are
-    // not yet implemented in hermes.
-    // see support: https://hermesengine.dev/docs/intl/
+function ensureAndroidIntlPolyfills(): void {
+    if (areSecondaryIntlPolyfillsInstalled) {
+        return;
+    }
+    areSecondaryIntlPolyfillsInstalled = true;
 
     require('@formatjs/intl-locale/polyfill-force');
 
@@ -18,8 +24,17 @@ const intlPolyfill: IntlPolyfill = () => {
     require('@formatjs/intl-pluralrules/locale-data/en');
 
     polyfillListFormat();
+}
 
+/**
+ * Polyfill the Intl API, always performed for native devices.
+ */
+const intlPolyfill: IntlPolyfill = () => {
+    // Only patch DateTimeFormat.formatRange lazily right away (cheap wrapper); defer heavy
+    // FormatJS Locale/PluralRules/ListFormat polyfills until first use or post-splash.
     polyfillDateTimeFormatRange();
+    schedulePostSplashWork(ensureAndroidIntlPolyfills);
 };
 
 export default intlPolyfill;
+export {ensureAndroidIntlPolyfills};

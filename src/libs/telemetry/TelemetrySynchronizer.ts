@@ -1,4 +1,5 @@
 import {getActivePolicies, getHighestPolicyRole} from '@libs/PolicyUtils';
+import {schedulePostSplashWork} from '@libs/startupPreload';
 
 import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
@@ -29,17 +30,6 @@ let policies: OnyxCollection<Policy>;
 let tryNewDot: OnyxEntry<TryNewDot>;
 
 Onyx.connectWithoutView({
-    key: ONYXKEYS.NVP_ACTIVE_POLICY_ID,
-    callback: (value) => {
-        if (!value) {
-            return;
-        }
-        activePolicyID = value;
-        sendPoliciesContext();
-    },
-});
-
-Onyx.connectWithoutView({
     key: ONYXKEYS.SESSION,
     callback: (value) => {
         Sentry.setUser({
@@ -60,63 +50,77 @@ Onyx.connectWithoutView({
     },
 });
 
-Onyx.connectWithoutView({
-    key: ONYXKEYS.COLLECTION.POLICY,
-    callback: (value) => {
-        if (!value || !session?.email) {
-            return;
-        }
-        policies = value;
-        sendPoliciesContext();
-        requestDatabaseSizeRemeasurement(Object.keys(value).length);
-    },
-});
+// Defer full-collection telemetry tag subscriptions until after splash hide so they do not flood SQLite on cold start.
+schedulePostSplashWork(() => {
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.NVP_ACTIVE_POLICY_ID,
+        callback: (value) => {
+            if (!value) {
+                return;
+            }
+            activePolicyID = value;
+            sendPoliciesContext();
+        },
+    });
 
-Onyx.connectWithoutView({
-    key: ONYXKEYS.COLLECTION.REPORT,
-    callback: (value) => {
-        if (!value || !session?.email) {
-            return;
-        }
-        const reportsCount = Object.keys(value).length;
-        sendReportsCount(reportsCount);
-        requestDatabaseSizeRemeasurement(reportsCount);
-    },
-});
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.COLLECTION.POLICY,
+        callback: (value) => {
+            if (!value || !session?.email) {
+                return;
+            }
+            policies = value;
+            sendPoliciesContext();
+            requestDatabaseSizeRemeasurement(Object.keys(value).length);
+        },
+    });
 
-Onyx.connectWithoutView({
-    key: ONYXKEYS.PERSONAL_DETAILS_LIST,
-    callback: (value) => {
-        if (!value || !session?.email) {
-            return;
-        }
-        const personalDetailsCount = Object.keys(value).length;
-        sendPersonalDetailsCount(personalDetailsCount);
-        requestDatabaseSizeRemeasurement(personalDetailsCount);
-    },
-});
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.COLLECTION.REPORT,
+        callback: (value) => {
+            if (!value || !session?.email) {
+                return;
+            }
+            const reportsCount = Object.keys(value).length;
+            sendReportsCount(reportsCount);
+            requestDatabaseSizeRemeasurement(reportsCount);
+        },
+    });
 
-// This module-level callback updates telemetry without rendering UI.
-Onyx.connectWithoutView({
-    key: ONYXKEYS.COLLECTION.TRANSACTION,
-    callback: (value) => {
-        if (!value && !session?.email) {
-            return;
-        }
-        // An account can have zero transactions, which Onyx delivers as undefined. Count it as 0 so the zero cohort stays in the data.
-        // Keep a value that arrives before the session too, on cold start this collection can hydrate first and the callback will not run again.
-        const transactionsCount = Object.keys(value ?? {}).length;
-        sendTransactionsCount(transactionsCount);
-        requestDatabaseSizeRemeasurement(transactionsCount);
-    },
-});
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.PERSONAL_DETAILS_LIST,
+        callback: (value) => {
+            if (!value || !session?.email) {
+                return;
+            }
+            const personalDetailsCount = Object.keys(value).length;
+            sendPersonalDetailsCount(personalDetailsCount);
+            requestDatabaseSizeRemeasurement(personalDetailsCount);
+        },
+    });
 
-Onyx.connectWithoutView({
-    key: ONYXKEYS.NVP_TRY_NEW_DOT,
-    callback: (value) => {
-        tryNewDot = value;
-        sendTryNewDotCohortTag();
-    },
+    // This module-level callback updates telemetry without rendering UI.
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.COLLECTION.TRANSACTION,
+        callback: (value) => {
+            if (!value && !session?.email) {
+                return;
+            }
+            // An account can have zero transactions, which Onyx delivers as undefined. Count it as 0 so the zero cohort stays in the data.
+            // Keep a value that arrives before the session too, on cold start this collection can hydrate first and the callback will not run again.
+            const transactionsCount = Object.keys(value ?? {}).length;
+            sendTransactionsCount(transactionsCount);
+            requestDatabaseSizeRemeasurement(transactionsCount);
+        },
+    });
+
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.NVP_TRY_NEW_DOT,
+        callback: (value) => {
+            tryNewDot = value;
+            sendTryNewDotCohortTag();
+        },
+    });
 });
 
 function handleAccountChange() {

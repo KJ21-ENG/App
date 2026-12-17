@@ -1,11 +1,14 @@
 import * as Sentry from '@sentry/react-native';
 
-import {breadcrumbsIntegration, browserProfilingIntegration, consoleIntegration, navigationIntegration, shouldCreateSpanForRequest} from './common';
+import {breadcrumbsIntegration, consoleIntegration, navigationIntegration, shouldCreateSpanForRequest} from './common';
 import urlCredentialFilterIntegration from './urlCredentialFilter';
 
 const tracingIntegration = Sentry.reactNativeTracingIntegration({
     shouldCreateSpanForRequest,
 });
+
+// Browser profiling uses the web JS Self-Profiling API and does not run on native.
+const browserProfilingIntegration = undefined;
 
 // The Reporting API is a browser-only feature, so there is no native integration. This stub keeps
 // the web/native export shape in parity; it is filtered out of the integrations list on native.

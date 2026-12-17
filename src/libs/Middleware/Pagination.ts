@@ -191,7 +191,13 @@ const Pagination: Middleware = (requestResponse, request) => {
         return requestResponse;
     }
 
-    const paginationConfig = paginationConfigs.get(request.command);
+    let paginationConfig = paginationConfigs.get(request.command);
+    if (!paginationConfig && paginationConfigs.size === 0) {
+        // Lazily register pagination configs if a paginated request arrives before post-splash setup runs.
+        const registerReportActionsPagination = require<{default: () => Promise<void>}>('@libs/registerReportActionsPagination').default;
+        registerReportActionsPagination();
+        paginationConfig = paginationConfigs.get(request.command);
+    }
     if (!paginationConfig) {
         return requestResponse;
     }

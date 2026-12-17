@@ -1,8 +1,8 @@
 import {PortalProvider} from '@gorhom/portal';
 import * as Sentry from '@sentry/react-native';
 import {maybeCompleteAuthSession} from 'expo-web-browser';
-import React from 'react';
-import {LogBox, View} from 'react-native';
+import React, {useEffect} from 'react';
+import {LogBox, Platform, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {PickerStateProvider} from 'react-native-picker-select';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
@@ -18,7 +18,7 @@ import {CurrencyListContextProvider} from './components/CurrencyListContextProvi
 import {CurrentUserPersonalDetailsProvider} from './components/CurrentUserPersonalDetailsProvider';
 import CustomStatusBarAndBackground from './components/CustomStatusBarAndBackground';
 import CustomStatusBarAndBackgroundContextProvider from './components/CustomStatusBarAndBackground/CustomStatusBarAndBackgroundContextProvider';
-import {EditingCellProvider} from './components/EditableCell';
+import {EditingCellProvider} from './components/EditableCell/EditingCellContext';
 import EnvironmentProvider from './components/EnvironmentContextProvider';
 import ErrorBoundary from './components/ErrorBoundary';
 import FullScreenBlockingViewContextProvider from './components/FullScreenBlockingViewContextProvider';
@@ -56,8 +56,10 @@ import './setup/backgroundTask';
 import './setup/hybridApp';
 import {SplashScreenStateContextProvider} from './SplashScreenStateContext';
 
-// This is needed to close pop-up window during logout for users logged in via SSO
-maybeCompleteAuthSession();
+// This is needed to close pop-up window during logout for users logged in via SSO (not needed on Android cold start)
+if (Platform.OS !== 'android') {
+    maybeCompleteAuthSession();
+}
 
 LogBox.ignoreLogs([
     // Basically it means that if the app goes in the background and back to foreground on Android,
@@ -73,7 +75,10 @@ const StrictModeWrapper = CONFIG.USE_REACT_STRICT_MODE_IN_DEV ? React.StrictMode
 function App() {
     useDefaultDragAndDrop();
     useRescueStuckReportTextSelection();
-    OnyxUpdateManager();
+
+    useEffect(() => {
+        OnyxUpdateManager();
+    }, []);
 
     return (
         <StrictModeWrapper>

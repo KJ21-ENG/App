@@ -131,8 +131,15 @@ function SidePanelContextProvider({children}: PropsWithChildren) {
         sidePanelTranslateX.current.setValue(sidePanelWidth);
     }, [sidePanelWidth, shouldHideSidePanel, isSidePanelTransitionEnded]);
 
+    const hasMountedSidePanelRef = useRef(false);
+
     // sidePanelWidth dependency in useEffect below caused the help panel content to slide in on window resize
     useEffect(() => {
+        // Initial Animated.Values already start at the resting position; skip the mount-time 300ms animation and double re-render.
+        if (!hasMountedSidePanelRef.current) {
+            hasMountedSidePanelRef.current = true;
+            return;
+        }
         // We need to set transition state to false when animation starts, then back to true when it completes.
         // This is intentional state management for coordinating with the animation lifecycle.
         // eslint-disable-next-line react-hooks/set-state-in-effect

@@ -44,7 +44,7 @@ function setDeviceID() {
             }
             throw new Error(existingDeviceID);
         })
-        .then(generateDeviceID)
+        .then(() => generateDeviceID())
         .then((uniqueID: string) => {
             Log.info('Got new deviceID', false, uniqueID);
             Onyx.set(ONYXKEYS.DEVICE_ID, uniqueID);

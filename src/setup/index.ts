@@ -5,6 +5,7 @@ import registerMiddlewares from '@libs/Middleware/register';
 import {startMainQueue} from '@libs/Network';
 import ReceiptStorage from '@libs/ReceiptStorage';
 import registerReportActionsPagination from '@libs/registerReportActionsPagination';
+import {schedulePostSplashWork, startStartupPreload} from '@libs/startupPreload';
 
 import {setDeviceID} from '@userActions/Device';
 import {restoreHomeTodoReview} from '@userActions/HomeTodoReview';
@@ -16,7 +17,7 @@ import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 
 import toSortedPolyfill from 'array.prototype.tosorted';
-import {I18nManager} from 'react-native';
+import {I18nManager, Platform} from 'react-native';
 import Config from 'react-native-config';
 import Onyx from 'react-native-onyx';
 
@@ -27,14 +28,11 @@ import telemetry from './telemetry';
 const enableDevTools = Config?.USE_REDUX_DEVTOOLS === 'true';
 
 export default function () {
-    registerMiddlewares();
-
-    telemetry();
-
     toSortedPolyfill.shim();
 
     /*
-     * Initialize the Onyx store when the app loads for the first time.
+     * Initialize the Onyx store FIRST when the app loads so native SQLite I/O overlaps with
+     * telemetry, middleware registration, and React tree setup.
      *
      * Note: This Onyx initialization has been very intentionally placed completely outside of the React lifecycle of the main App component.
      *
@@ -190,18 +188,23 @@ export default function () {
         ],
     });
 
-    cleanupPreMountedDraftReports();
+    deferReportAttributesCompute();
 
-    ReceiptStorage.sweepLeftovers();
+    // Kick off Linking.getInitialURL(), version-gated migrateOnyx(), and IntlStore.load() immediately
+    // after Onyx.init() so native I/O overlaps with telemetry, middlewares, and React mount.
+    startStartupPreload();
+
+    registerMiddlewares();
+
+    telemetry();
+
+    // Polyfill the Intl API if locale data is not as expected
+    intlPolyfill();
 
     // Runs before anything can read the carousel, so no screen sees the list left over from before the reload
     resetActiveTransactionIDsAfterReload();
 
     restoreHomeTodoReview();
-
-    // Register the commands after Onyx is initialized so every JS runtime can process paginated
-    // responses. Initial snapshots remain asynchronous and gate only pagination, not app startup.
-    registerReportActionsPagination();
 
     // Must be imported after Onyx.init() and outside the React lifecycle so that push notification
     // handlers are registered before any push arrives, including Android headless/background wake-ups.
@@ -216,20 +219,23 @@ export default function () {
 
     startMainQueue();
 
-    initOnyxDerivedValues();
+    // Defer non-first-screen full-collection subscriptions and background housekeeping until after
+    // the boot splash hides so SQLite and Hermes stay clear for the first screen render.
+    // Persisted derived values remain readable from disk immediately; pagination also initializes
+    // lazily on the first paginated request if one arrives earlier.
+    schedulePostSplashWork(() => {
+        initOnyxDerivedValues();
+        registerReportActionsPagination();
+        cleanupPreMountedDraftReports();
+        ReceiptStorage.sweepLeftovers();
+        setDeviceID();
+    });
 
-    deferReportAttributesCompute();
-
-    setDeviceID();
-
-    // Preload all icons early in app initialization
-    // This runs outside React lifecycle for optimal performance
-    // Force app layout to work left to right because our design does not currently support devices using this mode
-    I18nManager.allowRTL(false);
-    I18nManager.forceRTL(false);
-
-    // Polyfill the Intl API if locale data is not as expected
-    intlPolyfill();
+    // AndroidManifest already sets android:supportsRtl="false"; skip redundant native I18nManager calls on Android.
+    if (Platform.OS !== 'android') {
+        I18nManager.allowRTL(false);
+        I18nManager.forceRTL(false);
+    }
 
     // Perform any other platform-specific setup
     platformSetup();

@@ -6,7 +6,6 @@ import type ChildrenProps from '@src/types/utils/ChildrenProps';
 import type {ComponentType, Context, ReactNode} from 'react';
 import type {OnyxValue, UseOnyxResult} from 'react-native-onyx';
 
-import {Str} from 'expensify-common';
 import React, {createContext, useContext} from 'react';
 
 type OnyxContextValue<TOnyxKey extends OnyxKey> = UseOnyxResult<OnyxValue<TOnyxKey>>[0];
@@ -36,7 +35,7 @@ export default <TOnyxKey extends OnyxKey>(onyxKeyName: TOnyxKey): CreateOnyxCont
         );
     }
 
-    Provider.displayName = `${Str.UCFirst(onyxKeyName)}Provider`;
+    Provider.displayName = `${onyxKeyName.charAt(0).toUpperCase()}${onyxKeyName.slice(1)}Provider`;
 
     const useOnyxContext = () => {
         const value = useContext(Context);

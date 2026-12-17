@@ -3,8 +3,6 @@ import CONST from '@src/CONST';
 import type {TouchEventBoundary} from '@sentry/react-native';
 import type {ComponentProps} from 'react';
 
-import escapeRegExp from 'lodash/escapeRegExp';
-
 type TouchEventBoundaryProps = ComponentProps<typeof TouchEventBoundary>;
 
 /** Returns all label strings from the nested `CONST.SENTRY_LABEL` object. */
@@ -18,19 +16,48 @@ function collectSentryLabels(value: unknown): string[] {
     return Object.values(value).flatMap(collectSentryLabels);
 }
 
-/** Builds a regex alternation that matches exactly one of the given strings. */
-function oneOf(values: string[]): string {
-    return `(?:${values.map(escapeRegExp).join('|')})`;
+/**
+ * Lazily builds a Set of all known `CONST.SENTRY_LABEL` values on first touch instead of walking the
+ * 4,233-line label map and compiling an ~80 KB RegExp during cold-start module evaluation.
+ * Subclasses RegExp and overrides both `test` and `[Symbol.match]` for Sentry TouchEventBoundary compatibility.
+ */
+class LazyUnknownSentryLabelMatcher extends RegExp {
+    private knownLabels: Set<string> | undefined;
+
+    public constructor() {
+        super('(?!)');
+    }
+
+    private isUnknown(value: string): boolean {
+        if (!this.knownLabels) {
+            this.knownLabels = new Set(collectSentryLabels(CONST.SENTRY_LABEL));
+        }
+        return !this.knownLabels.has(value);
+    }
+
+    public override test(str: string): boolean {
+        return this.isUnknown(str);
+    }
+
+    public override [Symbol.match](str: string): RegExpMatchArray | null {
+        if (!this.isUnknown(str)) {
+            return null;
+        }
+        const match = [str] as RegExpMatchArray;
+        match.index = 0;
+        match.input = str;
+        return match;
+    }
 }
 
 /** Matches any string that is not a label from `CONST.SENTRY_LABEL`. */
-const UNKNOWN_LABEL = new RegExp(`^(?!${oneOf(collectSentryLabels(CONST.SENTRY_LABEL))}$)`);
+const UNKNOWN_LABEL = new LazyUnknownSentryLabelMatcher();
 
 /**
  * Matches any string that does not have the shape of a label: two or three PascalCase parts joined by hyphens, which
  * `tests/unit/SentryLabelSchemaTest.ts` requires of every label. Sentry stops at the first `ignoreNames` entry that
  * matches, so component names, accessibility labels and test IDs are skipped here at once. Only strings shaped like a
- * label reach `UNKNOWN_LABEL`, which has a branch for every label and is slow on Hermes.
+ * label reach `UNKNOWN_LABEL`.
  */
 const NON_LABEL_SHAPE = /^(?![A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*){1,2}$)/;
 
@@ -46,8 +73,6 @@ const touchEventBoundaryProps: TouchEventBoundaryProps = {
     extractTextFromChildren: false,
     // Skip elements whose label is not a known label and keep looking at their parents.
     // If no parent has a valid label, the tap is not reported.
-    // Sentry checks component names against this too. It works because the views that carry `sentryLabel` have no
-    // component name, so adding Sentry's component annotation Babel plugin would make every label get skipped.
     ignoreNames: [NON_LABEL_SHAPE, UNKNOWN_LABEL],
 };
 

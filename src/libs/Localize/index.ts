@@ -10,16 +10,31 @@ import type {PluralForm, TranslationParameters, TranslationPaths} from '@src/lan
 import type {Locale} from '@src/types/onyx';
 
 import * as RNLocalize from 'react-native-localize';
+import {Platform} from 'react-native';
+
+function ensureIntlConstructorsOnAndroid(): void {
+    if (Platform.OS !== 'android') {
+        return;
+    }
+    const {ensureAndroidIntlPolyfills} = require<{ensureAndroidIntlPolyfills: () => void}>('@libs/IntlPolyfill/index.android');
+    ensureAndroidIntlPolyfills();
+}
 
 // Note: these Intl instances are created lazily, per locale, rather than at the top level of the file. Two reasons:
 // Intl is polyfilled, so touching it upon import would run before the polyfill is installed and barf; and an Intl
 // instance resolves its locale at construction, so one built before that locale's polyfill data has loaded is stuck
 // formatting in English for the lifetime of the app. Going through IntlStore.getCurrentLocale() avoids that, because
 // IntlStore only sets the current locale once every loader for it (translations, date-fns, Intl data) has resolved.
-const createConjunctionListFormat = (locale: Locale): Intl.ListFormat => new Intl.ListFormat(locale, {style: 'long', type: 'conjunction'});
+const createConjunctionListFormat = (locale: Locale): Intl.ListFormat => {
+    ensureIntlConstructorsOnAndroid();
+    return new Intl.ListFormat(locale, {style: 'long', type: 'conjunction'});
+};
 const memoizedCreateConjunctionListFormat = memoize(createConjunctionListFormat);
 
-const createPluralRules = (locale: Locale): Intl.PluralRules => new Intl.PluralRules(locale);
+const createPluralRules = (locale: Locale): Intl.PluralRules => {
+    ensureIntlConstructorsOnAndroid();
+    return new Intl.PluralRules(locale);
+};
 const memoizedCreatePluralRules = memoize(createPluralRules);
 
 /**

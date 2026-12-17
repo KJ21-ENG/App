@@ -1,4 +1,5 @@
 import extractModuleDefaultExport from '@libs/extractModuleDefaultExport';
+import {isRecord} from '@libs/ObjectUtils';
 import {endSpan, endSpanWithAttributes, getSpan, startSpan} from '@libs/telemetry/activeSpans';
 
 import CONST from '@src/CONST';
@@ -27,8 +28,24 @@ import type ptBR from './pt-BR';
 import type {FlatTranslationsObject, TranslationPaths} from './types';
 import type zhHans from './zh-hans';
 
-import flattenObject from './flattenObject';
 import {shouldPolyfillNumberFormat, shouldPolyfillListFormat, shouldPolyfillPluralRules} from './shouldPolyfill';
+
+const MISSING_TRANSLATION = Symbol('MISSING_TRANSLATION');
+
+function resolveNestedTranslation(raw: Record<string, unknown>, path: string): unknown {
+    const segments = path.split('.');
+    let current: unknown = raw;
+    for (const segment of segments) {
+        if (!isRecord(current) || !Object.hasOwn(current, segment)) {
+            return MISSING_TRANSLATION;
+        }
+        current = current[segment];
+    }
+    if (isRecord(current)) {
+        return Object.keys(current).length === 0 ? '' : MISSING_TRANSLATION;
+    }
+    return current;
+}
 
 // This function was added here to avoid circular dependencies
 function setAreTranslationsLoading(areTranslationsLoading: boolean) {
@@ -43,9 +60,20 @@ class IntlStore {
     private static currentLocale: Locale | undefined = undefined;
 
     /**
-     * Cache for translations
+     * Raw nested translation objects per locale (resolved lazily per dotted key on first access
+     * instead of eagerly walking and cloning all 10,000+ keys with flattenObject on cold start).
      */
-    private static cache = new Map<Locale, FlatTranslationsObject>();
+    private static rawCache = new Map<Locale, Record<string, unknown>>();
+
+    /**
+     * Lazy per-key cache for resolved translations.
+     */
+    private static cache = new Map<Locale, Map<string, unknown>>();
+
+    private static setRawTranslations(locale: Locale, raw: Record<string, unknown>) {
+        this.rawCache.set(locale, raw);
+        this.cache.set(locale, new Map());
+    }
 
     /**
      * Cache for localized date-fns
@@ -64,7 +92,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./de').then((module: DynamicModule<typeof de>) => {
-                          this.cache.set(LOCALES.DE, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.DE, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/de').then((module) => {
                           this.dateUtilsCache.set(LOCALES.DE, module.de);
@@ -78,7 +106,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./el').then((module: DynamicModule<typeof el>) => {
-                          this.cache.set(LOCALES.EL, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.EL, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/el').then((module) => {
                           this.dateUtilsCache.set(LOCALES.EL, module.el);
@@ -92,7 +120,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./en').then((module: DynamicModule<typeof en>) => {
-                          this.cache.set(LOCALES.EN, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.EN, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/en-US').then((module) => {
                           this.dateUtilsCache.set(LOCALES.EN, module.enUS);
@@ -106,7 +134,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./es').then((module: DynamicModule<typeof es>) => {
-                          this.cache.set(LOCALES.ES, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.ES, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/es').then((module) => {
                           this.dateUtilsCache.set(LOCALES.ES, module.es);
@@ -120,7 +148,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./fr').then((module: DynamicModule<typeof fr>) => {
-                          this.cache.set(LOCALES.FR, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.FR, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/fr').then((module) => {
                           this.dateUtilsCache.set(LOCALES.FR, module.fr);
@@ -134,7 +162,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./it').then((module: DynamicModule<typeof it>) => {
-                          this.cache.set(LOCALES.IT, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.IT, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/it').then((module) => {
                           this.dateUtilsCache.set(LOCALES.IT, module.it);
@@ -148,7 +176,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./ja').then((module: DynamicModule<typeof ja>) => {
-                          this.cache.set(LOCALES.JA, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.JA, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/ja').then((module) => {
                           this.dateUtilsCache.set(LOCALES.JA, module.ja);
@@ -162,7 +190,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./nl').then((module: DynamicModule<typeof nl>) => {
-                          this.cache.set(LOCALES.NL, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.NL, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/nl').then((module) => {
                           this.dateUtilsCache.set(LOCALES.NL, module.nl);
@@ -176,7 +204,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./pl').then((module: DynamicModule<typeof pl>) => {
-                          this.cache.set(LOCALES.PL, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.PL, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/pl').then((module) => {
                           this.dateUtilsCache.set(LOCALES.PL, module.pl);
@@ -190,7 +218,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./pt-BR').then((module: DynamicModule<typeof ptBR>) => {
-                          this.cache.set(LOCALES.PT_BR, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.PT_BR, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/pt-BR').then((module) => {
                           this.dateUtilsCache.set(LOCALES.PT_BR, module.ptBR);
@@ -204,7 +232,7 @@ class IntlStore {
                 ? Promise.all([Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()])
                 : Promise.all([
                       import('./zh-hans').then((module: DynamicModule<typeof zhHans>) => {
-                          this.cache.set(LOCALES.ZH_HANS, flattenObject(extractModuleDefaultExport(module)));
+                          this.setRawTranslations(LOCALES.ZH_HANS, extractModuleDefaultExport(module) as unknown as Record<string, unknown>);
                       }),
                       import('date-fns/locale/zh-CN').then((module) => {
                           this.dateUtilsCache.set(LOCALES.ZH_HANS, module.zhCN);
@@ -278,21 +306,45 @@ class IntlStore {
             });
     }
 
-    public static get<TPath extends TranslationPaths>(key: TPath, locale?: Locale) {
-        const localeToUse = locale && this.cache.has(locale) ? locale : this.currentLocale;
+    public static get<TPath extends TranslationPaths>(key: TPath, locale?: Locale): FlatTranslationsObject[TPath] | null {
+        const localeToUse = locale && this.rawCache.has(locale) ? locale : this.currentLocale;
         if (!localeToUse) {
             return null;
         }
-        const translations = this.cache.get(localeToUse);
-        return translations?.[key] ?? null;
+        const resolvedCache = this.cache.get(localeToUse);
+        if (resolvedCache?.has(key)) {
+            const cached = resolvedCache.get(key);
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- cached value came from the typed locale dictionary
+            return cached === MISSING_TRANSLATION ? null : ((cached as FlatTranslationsObject[TPath]) ?? null);
+        }
+        const raw = this.rawCache.get(localeToUse);
+        if (!raw) {
+            return null;
+        }
+        const resolved = resolveNestedTranslation(raw, key);
+        resolvedCache?.set(key, resolved);
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- resolved value came from the typed locale dictionary
+        return resolved === MISSING_TRANSLATION ? null : ((resolved as FlatTranslationsObject[TPath]) ?? null);
     }
 
     /**
      * Whether the current locale has a translation at this path. Use it before translating a path built from saved data.
      */
     public static hasTranslation(path: string): path is TranslationPaths {
-        const translations = this.currentLocale ? this.cache.get(this.currentLocale) : undefined;
-        return !!translations && Object.hasOwn(translations, path);
+        if (!this.currentLocale) {
+            return false;
+        }
+        const resolvedCache = this.cache.get(this.currentLocale);
+        if (resolvedCache?.has(path)) {
+            return resolvedCache.get(path) !== MISSING_TRANSLATION;
+        }
+        const raw = this.rawCache.get(this.currentLocale);
+        if (!raw) {
+            return false;
+        }
+        const resolved = resolveNestedTranslation(raw, path);
+        resolvedCache?.set(path, resolved);
+        return resolved !== MISSING_TRANSLATION;
     }
 }
 

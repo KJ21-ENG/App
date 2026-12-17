@@ -10,13 +10,14 @@ import ONYXKEYS from '@src/ONYXKEYS';
 import type {OnyxKey} from 'react-native-onyx';
 
 import Onyx from 'react-native-onyx';
+import {Platform} from 'react-native';
 
 /**
  * This is used to inject development/debugging utilities into the window object on web.
  * We do this only on non-production builds - these should not be used in any application code.
  */
 export default function addUtilsToWindow() {
-    if (!window) {
+    if (Platform.OS !== 'web' || !window) {
         return;
     }
 

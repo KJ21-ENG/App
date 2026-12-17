@@ -1,5 +1,6 @@
 import * as SentryReact from '@sentry/react';
 import * as Sentry from '@sentry/react-native';
+import {Platform} from 'react-native';
 
 // cspell:ignore ketchcdn
 const shouldCreateSpanForRequest = (url: string): boolean => {
@@ -32,7 +33,7 @@ const navigationIntegration = Sentry.reactNavigationIntegration({
     enableTimeToInitialDisplay: true,
 });
 
-const browserProfilingIntegration = SentryReact.browserProfilingIntegration();
+const browserProfilingIntegration = Platform.OS === 'web' ? SentryReact.browserProfilingIntegration() : undefined;
 
 const breadcrumbsIntegration = Sentry.breadcrumbsIntegration({
     console: false,

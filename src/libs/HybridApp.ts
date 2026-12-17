@@ -23,53 +23,56 @@ let currentCredentials: OnyxEntry<Credentials>;
 let currentSession: OnyxEntry<Session>;
 let currentAccount: OnyxEntry<Account>;
 
-Onyx.connectWithoutView({
-    key: ONYXKEYS.HYBRID_APP,
-    callback: (hybridApp) => {
-        currentHybridApp = hybridApp;
-        signInToOldDotAndChooseExperience(hybridApp, currentTryNewDot, currentCredentials, currentSession, currentAccount);
-    },
-});
-
-Onyx.connectWithoutView({
-    key: ONYXKEYS.NVP_TRY_NEW_DOT,
-    callback: (tryNewDot) => {
-        currentTryNewDot = tryNewDot;
-        signInToOldDotAndChooseExperience(currentHybridApp, tryNewDot, currentCredentials, currentSession, currentAccount);
-    },
-});
-
-Onyx.connectWithoutView({
-    key: ONYXKEYS.CREDENTIALS,
-    callback: (credentials) => {
-        currentCredentials = credentials;
-        signInToOldDotAndChooseExperience(currentHybridApp, currentTryNewDot, credentials, currentSession, currentAccount);
-    },
-});
-
-Onyx.connectWithoutView({
-    key: ONYXKEYS.SESSION,
-    callback: (session: OnyxEntry<Session>) => {
-        currentSession = session;
-        signInToOldDotAndChooseExperience(currentHybridApp, currentTryNewDot, currentCredentials, session, currentAccount);
-    },
-});
-
-Onyx.connectWithoutView({
-    key: ONYXKEYS.ACCOUNT,
-    callback: (account: OnyxEntry<Account>) => {
-        currentAccount = account;
-        signInToOldDotAndChooseExperience(currentHybridApp, currentTryNewDot, currentCredentials, currentSession, account);
-    },
-});
-
 let activePolicyID: OnyxEntry<string>;
-Onyx.connectWithoutView({
-    key: ONYXKEYS.NVP_ACTIVE_POLICY_ID,
-    callback: (newActivePolicyID) => {
-        activePolicyID = newActivePolicyID;
-    },
-});
+
+if (CONFIG.IS_HYBRID_APP) {
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.HYBRID_APP,
+        callback: (hybridApp) => {
+            currentHybridApp = hybridApp;
+            signInToOldDotAndChooseExperience(hybridApp, currentTryNewDot, currentCredentials, currentSession, currentAccount);
+        },
+    });
+
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.NVP_TRY_NEW_DOT,
+        callback: (tryNewDot) => {
+            currentTryNewDot = tryNewDot;
+            signInToOldDotAndChooseExperience(currentHybridApp, tryNewDot, currentCredentials, currentSession, currentAccount);
+        },
+    });
+
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.CREDENTIALS,
+        callback: (credentials) => {
+            currentCredentials = credentials;
+            signInToOldDotAndChooseExperience(currentHybridApp, currentTryNewDot, credentials, currentSession, currentAccount);
+        },
+    });
+
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.SESSION,
+        callback: (session: OnyxEntry<Session>) => {
+            currentSession = session;
+            signInToOldDotAndChooseExperience(currentHybridApp, currentTryNewDot, currentCredentials, session, currentAccount);
+        },
+    });
+
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.ACCOUNT,
+        callback: (account: OnyxEntry<Account>) => {
+            currentAccount = account;
+            signInToOldDotAndChooseExperience(currentHybridApp, currentTryNewDot, currentCredentials, currentSession, account);
+        },
+    });
+
+    Onyx.connectWithoutView({
+        key: ONYXKEYS.NVP_ACTIVE_POLICY_ID,
+        callback: (newActivePolicyID) => {
+            activePolicyID = newActivePolicyID;
+        },
+    });
+}
 
 /**
  * Signs the user into OldDot when session and credentials are available,
