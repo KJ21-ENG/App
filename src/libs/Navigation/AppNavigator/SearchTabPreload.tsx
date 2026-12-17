@@ -13,6 +13,7 @@ import CONST from '@src/CONST';
 import NAVIGATORS from '@src/NAVIGATORS';
 import ONYXKEYS from '@src/ONYXKEYS';
 import SCREENS from '@src/SCREENS';
+import {useSplashScreenState} from '@src/SplashScreenStateContext';
 import {lastExpensesSearchQuerySelector} from '@src/selectors/SearchFilters';
 
 import type {OnyxEntry} from 'react-native-onyx';
@@ -35,6 +36,8 @@ type SearchTabPreloadProps = {
 function SearchTabPreload({isLoadingApp, tabNavigatorStateKey}: SearchTabPreloadProps) {
     const [lastSearchParams] = useOnyx(ONYXKEYS.REPORT_NAVIGATION_LAST_SEARCH_QUERY);
     const [lastExpensesSearchQuery] = useOnyx(ONYXKEYS.SEARCH_FILTERS, {selector: lastExpensesSearchQuerySelector});
+    const {splashScreenState} = useSplashScreenState();
+    const isSplashHidden = splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN;
 
     // Reads the saved query when the idle task runs, so a Spend search does not reschedule the preload.
     const preloadSearchTab = useEffectEvent(() => {
@@ -57,13 +60,13 @@ function SearchTabPreload({isLoadingApp, tabNavigatorStateKey}: SearchTabPreload
     });
 
     useEffect(() => {
-        if (isLoadingApp !== false || !tabNavigatorStateKey) {
+        if (!isSplashHidden || isLoadingApp !== false || !tabNavigatorStateKey) {
             return;
         }
 
         const task = Scheduler.scheduleWhenIdle(() => preloadSearchTab(), {shouldUseFallbackTimer: false});
         return () => task.cancel();
-    }, [isLoadingApp, tabNavigatorStateKey]);
+    }, [isLoadingApp, isSplashHidden, tabNavigatorStateKey]);
 
     return null;
 }

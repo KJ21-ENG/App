@@ -81,16 +81,36 @@ function Expensify() {
     useRevealFocusedInputAfterRotation();
 
     useEffect(() => {
+        if (splashScreenState !== CONST.BOOT_SPLASH_STATE.HIDDEN) {
+            return;
+        }
         initializeTelemetryTrackers();
         return () => {
             cleanupTelemetryTrackers();
         };
-    }, []);
+    }, [splashScreenState]);
 
     const bootsplashSpan = useRef<Sentry.Span>(null);
 
-    const [initialUrl, setInitialUrl] = useState<string | null | undefined>(undefined);
+    const [initialUrl, setInitialUrlState] = useState<string | null | undefined>(undefined);
     const {setIsAuthenticatedAtStartup} = useInitialURLActions();
+
+    const handleInitialUrl = useCallback((url: string | null) => {
+        setInitialUrlState(url);
+        // When launched without a deep link, skip waiting for the RAM_ONLY_IS_CHECKING_PUBLIC_ROOM
+        // Onyx round-trip so NavigationRoot mounts on this same render.
+        if (!url) {
+            endSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.ONYX);
+            endSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.PUBLIC_ROOM_CHECK);
+            endSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.PUBLIC_ROOM_API);
+            setAttemptedToOpenPublicRoom(true);
+            startSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.NAVIGATION, {
+                name: CONST.TELEMETRY.SPAN_BOOTSPLASH.NAVIGATION,
+                op: CONST.TELEMETRY.SPAN_BOOTSPLASH.NAVIGATION,
+                parentSpan: bootsplashSpan.current,
+            });
+        }
+    }, []);
 
     useEffect(() => {
         bootsplashSpan.current =
@@ -310,12 +330,12 @@ function Expensify() {
 
     return (
         <>
-            {shouldInit && <GlobalModals />}
+            {splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN && <GlobalModals />}
             <PriorityModeHandler />
             <DelegateAccessHandler />
-            <FullstoryInitHandler />
-            <FullstoryUserContextHandler />
-            <DeepLinkHandler onInitialUrl={setInitialUrl} />
+            {splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN && <FullstoryInitHandler />}
+            {splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN && <FullstoryUserContextHandler />}
+            <DeepLinkHandler onInitialUrl={handleInitialUrl} />
             <AppleAuthWrapper />
             {isRedirectingToSharedProductHost && <SharedProductHostRedirectHandler onStay={stayOnThisHost} />}
             {splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN && <UnreadIndicatorUpdater />}

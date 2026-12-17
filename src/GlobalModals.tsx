@@ -1,4 +1,5 @@
 import React, {startTransition, useEffect, useState} from 'react';
+import {InteractionManager} from 'react-native';
 
 import useCloudflareChallengeModal from './components/CloudflareChallengeModal/useCloudflareChallengeModal';
 import DelegateNoAccessModalProvider from './components/DelegateNoAccessModalProvider';
@@ -15,10 +16,6 @@ const LazyPopoverReportActionContextMenu = React.lazy(() => import('./pages/inbo
 // Dynamic rather than static so this module graph is only fetched once the idle callback has fired.
 const LazyDeferredGlobalModals = React.lazy(() => import('./components/DeferredGlobalModals'));
 
-// Maximum time (ms) the context menu mount can stay deferred before requestIdleCallback forces it to run,
-// guaranteeing mount even if the main thread never becomes idle.
-const IDLE_CALLBACK_TIMEOUT_MS = 2000;
-
 /**
  * Renders global modals and overlays that are mounted once at the top level.
  */
@@ -28,20 +25,24 @@ function GlobalModals() {
     const isAuthenticated = useIsAuthenticated();
     useCloudflareChallengeModal();
 
-    // Defer loading the context menu and rare-condition modals until after startup to avoid
-    // pulling in their dependencies (ContextMenuActions, ReportUtils, ModifiedExpenseMessage,
-    // ProactiveAppReviewModal, etc.) and their useOnyx subscriptions during the ManualAppStartup span.
+    // Defer loading the context menu and rare-condition modals until after splash hide and first interactions
+    // settle (Android/Hermes polyfills requestIdleCallback as setTimeout(cb, 1), which fired too early).
     useEffect(() => {
-        const id = requestIdleCallback(
-            () => {
+        let timerId: ReturnType<typeof setTimeout> | undefined;
+        const interactionTask = InteractionManager.runAfterInteractions(() => {
+            timerId = setTimeout(() => {
                 startTransition(() => {
                     setShouldRenderContextMenu(true);
                     setShouldRenderDeferredModals(true);
                 });
-            },
-            {timeout: IDLE_CALLBACK_TIMEOUT_MS},
-        );
-        return () => cancelIdleCallback(id);
+            }, 300);
+        });
+        return () => {
+            interactionTask.cancel();
+            if (timerId) {
+                clearTimeout(timerId);
+            }
+        };
     }, []);
 
     // Allow showContextMenu() to force eager mount if the user interacts before the idle callback fires.

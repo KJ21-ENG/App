@@ -32,6 +32,7 @@ import {registerPusherReinitializeHandler} from '@libs/requestPusherReinitialize
 import type {PusherReinitializeHandlerParams} from '@libs/requestPusherReinitialize';
 import {Scheduler} from '@libs/Scheduler';
 import * as SessionUtils from '@libs/SessionUtils';
+import {schedulePostSplashWork} from '@libs/startupPreload';
 import {endSpan, getSpan, startSpan} from '@libs/telemetry/activeSpans';
 import {markReportsTabPreloadDispatched} from '@libs/telemetry/reportsTabPreloadTime';
 import {getSearchParamFromUrl} from '@libs/Url';
@@ -50,6 +51,7 @@ import CONST from '@src/CONST';
 import NAVIGATORS from '@src/NAVIGATORS';
 import ONYXKEYS from '@src/ONYXKEYS';
 import ROUTES from '@src/ROUTES';
+import {useSplashScreenState} from '@src/SplashScreenStateContext';
 import type {ReportAttributesDerivedValue} from '@src/types/onyx';
 
 import {CommonActions} from '@react-navigation/native';
@@ -105,6 +107,8 @@ function AuthScreensInitHandler() {
     const delegatorEmail = getSearchParamFromUrl(currentUrl, 'delegatorEmail');
     const ownerEmail = getSearchParamFromUrl(currentUrl, 'ownerEmail');
     const {translate, formatPhoneNumber} = useLocalize();
+    const {splashScreenState} = useSplashScreenState();
+    const isSplashHidden = splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN;
     const {initialURL, isAuthenticatedAtStartup} = useInitialURLState();
     const {setIsAuthenticatedAtStartup} = useInitialURLActions();
     const hasActiveAdminPolicies = useHasActiveAdminPolicies();
@@ -214,22 +218,25 @@ function AuthScreensInitHandler() {
             };
         }
 
-        // Pusher initialization span
-        startSpan(CONST.TELEMETRY.SPAN_NAVIGATION.PUSHER_INIT, {
-            name: CONST.TELEMETRY.SPAN_NAVIGATION.PUSHER_INIT,
-            op: CONST.TELEMETRY.SPAN_NAVIGATION.PUSHER_INIT,
-            parentSpan: getSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.ROOT),
-        });
-        PusherConnectionManager.init();
+        // Defer Pusher socket initialization and disk housekeeping until after boot splash hides
+        // so WebSocket setup and storage sweeps do not contend with first paint or splash exit.
+        schedulePostSplashWork(() => {
+            startSpan(CONST.TELEMETRY.SPAN_NAVIGATION.PUSHER_INIT, {
+                name: CONST.TELEMETRY.SPAN_NAVIGATION.PUSHER_INIT,
+                op: CONST.TELEMETRY.SPAN_NAVIGATION.PUSHER_INIT,
+                parentSpan: getSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.ROOT),
+            });
+            PusherConnectionManager.init();
 
-        initializePusher(
-            session?.accountID,
-            session?.email,
-            () => topmostOneTransactionThreadReportIDRef.current,
-            formatPhoneNumber,
-            () => reportAttributesRef.current,
-        ).finally(() => {
-            endSpan(CONST.TELEMETRY.SPAN_NAVIGATION.PUSHER_INIT);
+            initializePusher(
+                session?.accountID,
+                session?.email,
+                () => topmostOneTransactionThreadReportIDRef.current,
+                formatPhoneNumber,
+                () => reportAttributesRef.current,
+            ).finally(() => {
+                endSpan(CONST.TELEMETRY.SPAN_NAVIGATION.PUSHER_INIT);
+            });
         });
 
         // Sometimes when we transition from old dot to new dot, the client is not the leader
@@ -295,9 +302,11 @@ function AuthScreensInitHandler() {
             policyOwnerDisplayName,
         });
 
-        Download.clearDownloads();
-        Report.clearExpiredOpenReportResults();
-        clearStaleExportDownloads();
+        schedulePostSplashWork(() => {
+            Download.clearDownloads();
+            Report.clearExpiredOpenReportResults();
+            clearStaleExportDownloads();
+        });
 
         return () => {
             Session.cleanupSession();
@@ -308,8 +317,8 @@ function AuthScreensInitHandler() {
     }, []);
 
     useEffect(() => {
-        // A reload runs ReconnectApp, which never raises the flag, so without the key gate this no-ops on every reload.
-        if (isLoadingApp !== false || !tabNavigatorStateKey) {
+        // Wait for both splash hide and initial app load so preloading Inbox never contends with splash exit.
+        if (!isSplashHidden || isLoadingApp !== false || !tabNavigatorStateKey) {
             return;
         }
 
@@ -328,7 +337,7 @@ function AuthScreensInitHandler() {
         );
 
         return () => task.cancel();
-    }, [isLoadingApp, tabNavigatorStateKey]);
+    }, [isLoadingApp, isSplashHidden, tabNavigatorStateKey]);
 
     return (
         <>

@@ -3,7 +3,9 @@ import useOnyx from '@hooks/useOnyx';
 import {loadRightModalNavigator, loadSearchRouterPage} from '@libs/Navigation/AppNavigator/searchRouterLazyLoaders';
 import {Scheduler} from '@libs/Scheduler';
 
+import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
+import {useSplashScreenState} from '@src/SplashScreenStateContext';
 
 import type {ComponentType} from 'react';
 
@@ -21,14 +23,14 @@ import {getIsSearchRouterOpenOrOpening} from './SearchRouterContext';
  */
 function SearchRouterWarmup() {
     const [isLoadingApp] = useOnyx(ONYXKEYS.IS_LOADING_APP);
+    const {splashScreenState} = useSplashScreenState();
+    const isSplashHidden = splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN;
     const [OptionsWarmer, setOptionsWarmer] = useState<ComponentType<SearchRouterOptionsWarmerProps> | null>(null);
 
     useEffect(() => {
-        // Only OpenApp raises this flag, so it gates the fresh sign-in launch, where the account holds no data
-        // to build from yet. A relaunch runs ReconnectApp and reads the flag as false from disk, so the warm-up
-        // builds from the persisted collections; writes landing afterwards only invalidate the cache entry and
-        // the first open rebuilds the list, as it does without the warm-up.
-        if (isLoadingApp !== false) {
+        // Wait for both splash hide and initial app load so warming SearchRouterPage / RightModalNavigator
+        // never hijacks the JS thread during the boot splash exit window.
+        if (!isSplashHidden || isLoadingApp !== false) {
             return;
         }
 
@@ -44,7 +46,7 @@ function SearchRouterWarmup() {
         });
 
         return () => task.cancel();
-    }, [isLoadingApp]);
+    }, [isLoadingApp, isSplashHidden]);
 
     if (!OptionsWarmer) {
         return null;

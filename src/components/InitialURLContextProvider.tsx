@@ -1,10 +1,11 @@
+import {getSharedInitialURL} from '@libs/startupPreload';
+
 import CONST from '@src/CONST';
 import type {Route} from '@src/ROUTES';
 
 import type {ReactNode} from 'react';
 
 import React, {createContext, useContext, useEffect, useState} from 'react';
-import {Linking} from 'react-native';
 
 type InitialUrlStateContextType = {
     initialURL: Route | null;
@@ -46,7 +47,7 @@ function InitialURLContextProvider({children}: InitialURLContextProviderProps) {
         // A URL that resolves later is still saved, because the deep link handling can still open the route it names.
         const timeoutId = setTimeout(() => setIsLoadingInitialURL(false), CONST.TIMING.GET_INITIAL_URL_TIMEOUT);
 
-        Linking.getInitialURL()
+        getSharedInitialURL()
             .then((initURL) => {
                 if (!initURL) {
                     return;

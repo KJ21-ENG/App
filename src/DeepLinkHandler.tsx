@@ -12,6 +12,7 @@ import * as Report from './libs/actions/Report';
 import {hasAuthToken, isAnonymousUser} from './libs/actions/Session';
 import Log from './libs/Log';
 import {getReportIDFromLink} from './libs/ReportUtils';
+import {getSharedInitialURL} from './libs/startupPreload';
 import {endSpan} from './libs/telemetry/activeSpans';
 import {hasSecureLinkKey} from './libs/Url';
 import ONYXKEYS from './ONYXKEYS';
@@ -77,75 +78,79 @@ function DeepLinkHandler({onInitialUrl}: DeepLinkHandlerProps) {
         let cancelled = false;
         let timeoutId: ReturnType<typeof setTimeout>;
 
-        // If the app is opened from a deep link, get the reportID (if exists) from the deep link and navigate to the chat report.
-        // We race against a timeout to prevent permanently blocking NavigationRoot if getInitialURL() never resolves
-        // (e.g. in HybridApp when OldDot fails to send the URL via native bridge).
-        Promise.race([
-            Linking.getInitialURL(),
-            new Promise<null>((resolve) => {
-                timeoutId = setTimeout(() => resolve(null), CONST.TIMING.GET_INITIAL_URL_TIMEOUT);
-            }),
-        ])
-            .then((url) => {
-                if (cancelled) {
-                    return;
-                }
-
-                // Use hasAuthToken() for the latest auth state at call time, since the isAuthenticated
-                // closure value may be stale on cold start (useOnyx reports 'loaded' before storage completes).
-                const isCurrentlyAuthenticated = hasAuthToken();
-
-                // Skip post-sign-out re-runs. On web, react-native-web caches Linking.getInitialURL()
-                // at JS bundle load, so after sign-out the cached URL still points at the previous
-                // session's path. Letting openReportFromDeepLink() see that stale URL would queue a
-                // waitForUserSignIn() callback that fires on the next sign-in and navigates the new
-                // account to a route it lacks access to.
-                if (!isCurrentlyAuthenticated && initialUrlProcessed.current) {
-                    return;
-                }
-
-                initialUrlProcessed.current = true;
-                onInitialUrl(url ?? null);
-
-                if (url) {
-                    if (conciergeReportID === undefined) {
-                        Log.info('[Deep link] conciergeReportID is undefined when processing initial URL', false, {url});
+        // Only process the cold-start initial URL once; when conciergeReportID / introSelected hydrate later,
+        // avoid tearing down and re-running getInitialURL().
+        if (!initialUrlProcessed.current) {
+            // If the app is opened from a deep link, get the reportID (if exists) from the deep link and navigate to the chat report.
+            // We race against a timeout to prevent permanently blocking NavigationRoot if getInitialURL() never resolves
+            // (e.g. in HybridApp when OldDot fails to send the URL via native bridge).
+            Promise.race([
+                getSharedInitialURL(),
+                new Promise<null>((resolve) => {
+                    timeoutId = setTimeout(() => resolve(null), CONST.TIMING.GET_INITIAL_URL_TIMEOUT);
+                }),
+            ])
+                .then((url) => {
+                    if (cancelled) {
+                        return;
                     }
-                    if (introSelected === undefined) {
-                        Log.info('[Deep link] introSelected is undefined when processing initial URL', false, {url});
+
+                    // Use hasAuthToken() for the latest auth state at call time, since the isAuthenticated
+                    // closure value may be stale on cold start (useOnyx reports 'loaded' before storage completes).
+                    const isCurrentlyAuthenticated = hasAuthToken();
+
+                    // Skip post-sign-out re-runs. On web, react-native-web caches Linking.getInitialURL()
+                    // at JS bundle load, so after sign-out the cached URL still points at the previous
+                    // session's path. Letting openReportFromDeepLink() see that stale URL would queue a
+                    // waitForUserSignIn() callback that fires on the next sign-in and navigates the new
+                    // account to a route it lacks access to.
+                    if (!isCurrentlyAuthenticated && initialUrlProcessed.current) {
+                        return;
                     }
-                    if (isEmptyObject(conciergePersonalDetailsRef.current)) {
-                        Log.info('[Deep link] Concierge personal details are empty when processing initial URL', false, {url});
+
+                    initialUrlProcessed.current = true;
+                    onInitialUrl(url ?? null);
+
+                    if (url) {
+                        if (conciergeReportID === undefined) {
+                            Log.info('[Deep link] conciergeReportID is undefined when processing initial URL', false, {url});
+                        }
+                        if (introSelected === undefined) {
+                            Log.info('[Deep link] introSelected is undefined when processing initial URL', false, {url});
+                        }
+                        if (isEmptyObject(conciergePersonalDetailsRef.current)) {
+                            Log.info('[Deep link] Concierge personal details are empty when processing initial URL', false, {url});
+                        }
+                        openReportFromDeepLink(
+                            url,
+                            allReports,
+                            isCurrentlyAuthenticated,
+                            conciergeReportID,
+                            introSelected,
+                            guidedSetupAndTourStatus?.isSelfTourViewed,
+                            guidedSetupAndTourStatus?.storedHasCompletedGuidedSetupFlow,
+                            session?.accountID ?? CONST.DEFAULT_NUMBER_ID,
+                            reportNameValuePairsRef.current,
+                            conciergePersonalDetailsRef.current,
+                        );
+                        trackPendingPublicRoomFromDeepLink(url, isCurrentlyAuthenticated);
+                    } else {
+                        Report.doneCheckingPublicRoom();
                     }
-                    openReportFromDeepLink(
-                        url,
-                        allReports,
-                        isCurrentlyAuthenticated,
-                        conciergeReportID,
-                        introSelected,
-                        guidedSetupAndTourStatus?.isSelfTourViewed,
-                        guidedSetupAndTourStatus?.storedHasCompletedGuidedSetupFlow,
-                        session?.accountID ?? CONST.DEFAULT_NUMBER_ID,
-                        reportNameValuePairsRef.current,
-                        conciergePersonalDetailsRef.current,
-                    );
-                    trackPendingPublicRoomFromDeepLink(url, isCurrentlyAuthenticated);
-                } else {
+
+                    endSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.DEEP_LINK);
+                })
+                .catch(() => {
+                    if (cancelled) {
+                        return;
+                    }
+
+                    initialUrlProcessed.current = true;
+                    onInitialUrl(null);
                     Report.doneCheckingPublicRoom();
-                }
-
-                endSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.DEEP_LINK);
-            })
-            .catch(() => {
-                if (cancelled) {
-                    return;
-                }
-
-                initialUrlProcessed.current = true;
-                onInitialUrl(null);
-                Report.doneCheckingPublicRoom();
-                endSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.DEEP_LINK);
-            });
+                    endSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.DEEP_LINK);
+                });
+        }
 
         // Open chat report from a deep link (only mobile native)
         linkingChangeListener.current = Linking.addEventListener('url', (state) => {
