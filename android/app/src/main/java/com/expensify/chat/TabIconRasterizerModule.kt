@@ -149,7 +149,7 @@ class TabIconRasterizerModule(reactContext: ReactApplicationContext) : ReactCont
         val contentLeft = options.getDouble("contentLeft")
         val contentTop = options.getDouble("contentTop")
         val contentSize = options.getDouble("contentSize")
-        val color = options.getString("color") ?: return null
+        val glyphColor = options.getString("color") ?: return null
         val dotColor = if (options.hasKey("dotColor") && !options.isNull("dotColor")) options.getString("dotColor") else null
         val dotCenterX = if (options.hasKey("dotCenterX")) options.getDouble("dotCenterX") else 0.0
         val dotCenterY = if (options.hasKey("dotCenterY")) options.getDouble("dotCenterY") else 0.0
@@ -187,7 +187,7 @@ class TabIconRasterizerModule(reactContext: ReactApplicationContext) : ReactCont
                 left = contentLeft.toFloat(),
                 top = contentTop.toFloat(),
                 size = contentSize.toFloat(),
-                colorInt = parseCssColor(color),
+                colorInt = parseCssColor(glyphColor),
                 cutoutPx = 0f,
             )
 
@@ -213,7 +213,7 @@ class TabIconRasterizerModule(reactContext: ReactApplicationContext) : ReactCont
 
                 val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.FILL
-                    color = parseCssColor(dotColor)
+                    this.color = parseCssColor(dotColor)
                 }
                 canvas.drawCircle(dotCenterX.toFloat(), dotCenterY.toFloat(), dotRadius.toFloat(), dotPaint)
             }

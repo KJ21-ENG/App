@@ -33,8 +33,8 @@ import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 class MainApplication : MultiDexApplication(), ReactApplication, WorkManagerConfiguration.Provider {
     private var plaidLinkActivity: WeakReference<Activity>? = null
 
-    override val workManagerConfiguration: WorkManagerConfiguration
-        get() = WorkManagerConfiguration.Builder().build()
+    override fun getWorkManagerConfiguration(): WorkManagerConfiguration =
+        WorkManagerConfiguration.Builder().build()
 
     override val reactHost: ReactHost by lazy {
         getDefaultReactHost(
