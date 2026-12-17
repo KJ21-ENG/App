@@ -71,10 +71,11 @@ class IntlStore {
     private static cache = new Map<Locale, Map<string, unknown>>();
 
     private static setRawTranslations(locale: Locale, raw: unknown) {
-        if (isRecord(raw)) {
-            this.rawCache.set(locale, raw);
-            this.cache.set(locale, new Map());
+        if (!isRecord(raw)) {
+            return;
         }
+        this.rawCache.set(locale, raw);
+        this.cache.set(locale, new Map());
     }
 
     /**

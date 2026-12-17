@@ -1,7 +1,6 @@
 package com.expensify.chat
 
-import androidx.startup.AppInitializer
-import androidx.startup.Initializer
+import android.content.Context
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -59,9 +58,12 @@ class AppStateTrackerModule(reactContext: ReactApplicationContext) : ReactContex
         val initBlock = {
             if (mapboxInitialized.compareAndSet(false, true)) {
                 try {
-                    @Suppress("UNCHECKED_CAST")
-                    val clazz = Class.forName("com.mapbox.maps.loader.MapboxMapsInitializer") as Class<out Initializer<*>>
-                    AppInitializer.getInstance(appContext).initializeComponent(clazz)
+                    val appInitializerClass = Class.forName("androidx.startup.AppInitializer")
+                    val getInstance = appInitializerClass.getMethod("getInstance", Context::class.java)
+                    val initializer = getInstance.invoke(null, appContext)
+                    val initComponent = appInitializerClass.getMethod("initializeComponent", Class::class.java)
+                    val mapboxInitClass = Class.forName("com.mapbox.maps.loader.MapboxMapsInitializer")
+                    initComponent.invoke(initializer, mapboxInitClass)
                 } catch (e: Throwable) {
                     mapboxInitialized.set(false)
                     android.util.Log.w("AppStateTracker", "Lazy Mapbox init failed: ${e.message}")

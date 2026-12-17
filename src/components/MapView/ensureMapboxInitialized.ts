@@ -13,7 +13,7 @@ function ensureMapboxInitialized(): void {
     }
     const appStateTracker: unknown = NativeModules.AppStateTracker;
     if (isRecord(appStateTracker) && typeof appStateTracker.ensureMapboxInitialized === 'function') {
-        initialized = Boolean(appStateTracker.ensureMapboxInitialized.call(appStateTracker));
+        initialized = !!appStateTracker.ensureMapboxInitialized.call(appStateTracker);
     } else {
         initialized = true;
     }
