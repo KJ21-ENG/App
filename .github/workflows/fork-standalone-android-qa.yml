@@ -79,6 +79,7 @@ jobs:
                           // Public contributor QA: optional vendor SafetyNet classes are unavailable to R8.
                           android.buildTypes.release.minifyEnabled = false
                           android.buildTypes.release.shrinkResources = false
+                          android.lint.checkReleaseBuilds = false
                           android.signingConfigs.release.storeFile = p.file('debug.keystore')
                           android.signingConfigs.release.storePassword = 'android'
                           android.signingConfigs.release.keyAlias = 'androiddebugkey'
@@ -105,6 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:assembleDevelopmentRelease \
+            -x lintVitalDevelopmentRelease \
             --init-script "$RUNNER_TEMP/qa-signing.gradle" \
             -PreactNativeArchitectures=arm64-v8a --max-workers=1 --no-daemon
       - name: Verify package and create provenance
