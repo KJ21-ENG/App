@@ -125,8 +125,19 @@ target 'NewExpensify' do
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|
         config.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'
-        config.build_settings['HEADER_SEARCH_PATHS'] ||= '$(inherited) '
-        config.build_settings['HEADER_SEARCH_PATHS'] << '"${PODS_ROOT}/../../node_modules/react-native/ReactCommon/jsitooling" '
+        config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386 x86_64'
+        hsp = config.build_settings['HEADER_SEARCH_PATHS']
+        extra = [
+          '"${PODS_ROOT}/../../node_modules/react-native/ReactCommon/jsitooling"',
+          '"${PODS_ROOT}/../../node_modules/react-native/ReactCommon"',
+          '"${PODS_CONFIGURATION_BUILD_DIR}/React-jserrorhandler/React_jserrorhandler.framework/Headers"',
+        ]
+        if hsp.is_a?(Array)
+          config.build_settings['HEADER_SEARCH_PATHS'] = (hsp + extra).uniq
+        else
+          base = (hsp && !hsp.empty?) ? hsp : '$(inherited)'
+          config.build_settings['HEADER_SEARCH_PATHS'] = ([base] + extra).join(' ')
+        end
       end
 
       if target.respond_to?(:product_type) and target.product_type == "com.apple.product-type.bundle"
@@ -135,6 +146,15 @@ target 'NewExpensify' do
         end
       end
     end
+    installer.aggregate_targets.each do |agg|
+      agg.xcconfigs.each do |cfg_name, xcconfig|
+        cur = xcconfig.attributes['HEADER_SEARCH_PATHS'] || '$(inherited)'
+        xcconfig.attributes['HEADER_SEARCH_PATHS'] = "#{cur} \"${PODS_ROOT}/../../node_modules/react-native/ReactCommon\" \"${PODS_CONFIGURATION_BUILD_DIR}/React-jserrorhandler/React_jserrorhandler.framework/Headers\""
+        xcconfig.attributes['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386 x86_64'
+        xcconfig.save_as(agg.xcconfig_path(cfg_name))
+      end
+    end
+
   end
 end
 
