@@ -12,6 +12,7 @@ import type {NavigationState, PartialState, getStateFromPath as RNGetStateFromPa
 
 import getDynamicRouteAdaptedState from './dynamicRoutesUtils/getDynamicRouteAdaptedState';
 import isDynamicRouteScreen from './dynamicRoutesUtils/isDynamicRouteScreen';
+import buildTabNavigatorNestedState from './buildTabNavigatorNestedState';
 import findFocusedRouteWithOnyxTabGuard from './findFocusedRouteWithOnyxTabGuard';
 import getMatchingFullScreenRoute, {getRoutesWithIndex, getTabNavigatorState} from './getMatchingFullScreenRoute';
 import getMatchingNewRoute from './getMatchingNewRoute';
@@ -197,12 +198,29 @@ function getAdaptedState(state: PartialState<NavigationState>): GetAdaptedStateR
  */
 // We keep `options` in the signature for `linkingConfig` compatibility with react-navigation.
 const getAdaptedStateFromPath: GetAdaptedStateFromPath = (path, options, shouldReplacePathInNestedState = true) => {
-    let normalizedPath = normalizePath(path);
-    normalizedPath = getMatchingNewRoute(normalizedPath) ?? normalizedPath;
+    const normalizedPath = normalizePath(path);
 
-    const state = getStateFromPath(normalizedPath);
+    // Fast-path bare Home route so cold start avoids evaluating the 2,789-line linkingConfig,
+    // 240+ OldRoutes regexes, and React Navigation's full prepareConfigResources().
+    if (normalizedPath === '/home') {
+        const homeTabState = buildTabNavigatorNestedState({name: SCREENS.HOME});
+        if (shouldReplacePathInNestedState) {
+            const focusedRoute = homeTabState.routes.at(homeTabState.index ?? 0);
+            if (focusedRoute) {
+                (focusedRoute as {path?: string}).path = '/home';
+            }
+        }
+        return {
+            routes: [{name: NAVIGATORS.TAB_NAVIGATOR, state: homeTabState}],
+            index: 0,
+        };
+    }
+
+    const redirectedPath = getMatchingNewRoute(normalizedPath) ?? normalizedPath;
+
+    const state = getStateFromPath(redirectedPath);
     if (shouldReplacePathInNestedState) {
-        replacePathInNestedState(state, normalizedPath);
+        replacePathInNestedState(state, redirectedPath);
     }
 
     if (state === undefined) {

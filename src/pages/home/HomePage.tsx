@@ -25,12 +25,14 @@ import variables from '@styles/variables';
 
 import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
+import {useSplashScreenState} from '@src/SplashScreenStateContext';
+import type ReactComponentModule from '@src/types/utils/ReactComponentModule';
 
 import type {ComponentRef} from 'react';
 
 import {PortalHost} from '@gorhom/portal';
 import {useFocusEffect} from '@react-navigation/native';
-import {useRef, useState} from 'react';
+import {useCallback, useRef, useState} from 'react';
 import {View} from 'react-native';
 
 import EarlyRenewalOfferSection from './EarlyRenewalOfferSection';
@@ -38,10 +40,16 @@ import ForYouSection from './ForYouSection';
 import FreeTrialSection from './FreeTrialSection';
 import GettingStartedSection from './GettingStartedSection';
 import {HomePageSkeletonRowCards, HomePageSkeletonSpinnerCard} from './HomePageSkeleton';
-import InsightsSection from './InsightsSection';
 import RecentlyAddedSection from './RecentlyAddedSection';
 import UpcomingTravelSection from './UpcomingTravelSection';
 import YourSpendSection from './YourSpendSection';
+
+function DeferredInsightsSection() {
+    // Load InsightsSection lazily after splash hide so SearchChartView -> Charts -> react-native-skia
+    // + victory-native never evaluate or dlopen librnskia.so on cold start.
+    const InsightsSection = require<ReactComponentModule>('./InsightsSection').default;
+    return <InsightsSection />;
+}
 
 const LEFT_COLUMN_TEST_ID = 'homePageLeftColumn';
 const RIGHT_COLUMN_TEST_ID = 'homePageRightColumn';
@@ -66,11 +74,18 @@ function HomePage() {
     // Offline the underlying commands never send, so the loading flags can stay true forever. Match useLoadingBarVisibility and hide the bar when offline.
     const isForYouLoading = !isOffline && !!(isLoadingApp || isLoadingReportData);
     const shouldShowHomeSkeleton = useAppLoadSkeletonVisibility();
+    const {splashScreenState} = useSplashScreenState();
+    const isSplashHidden = splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN;
     const receiptDropTargetRef = useRef<ComponentRef<typeof View>>(null);
 
-    useFocusEffect(() => {
-        openHomePage();
-    });
+    useFocusEffect(
+        useCallback(() => {
+            if (!isSplashHidden) {
+                return;
+            }
+            openHomePage();
+        }, [isSplashHidden]),
+    );
 
     // Owned here (above the narrow/wide layout branch) so the Concierge "+" menu survives the ForYouSection remount that
     // happens on breakpoint change, converting between anchored popover and bottom-docked modal instead of vanishing.
@@ -102,11 +117,11 @@ function HomePage() {
                 </>
             ) : (
                 <>
-                    <GettingStartedSection />
-                    <UpcomingTravelSection />
+                    {isSplashHidden && <GettingStartedSection />}
+                    {isSplashHidden && <UpcomingTravelSection />}
                     <YourSpendSection />
-                    <RecentlyAddedSection />
-                    <InsightsSection />
+                    {isSplashHidden && <RecentlyAddedSection />}
+                    {isSplashHidden && <DeferredInsightsSection />}
                 </>
             )}
         </>
@@ -122,7 +137,7 @@ function HomePage() {
                 ) : (
                     <>
                         <GettingStartedSection />
-                        <InsightsSection />
+                        {isSplashHidden && <DeferredInsightsSection />}
                     </>
                 )}
             </View>

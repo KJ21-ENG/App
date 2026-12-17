@@ -1,7 +1,3 @@
-import useOnyx from '@hooks/useOnyx';
-
-import CONFIG from '@src/CONFIG';
-import ONYXKEYS from '@src/ONYXKEYS';
 import type ReactComponentModule from '@src/types/utils/ReactComponentModule';
 
 import React from 'react';
@@ -11,20 +7,19 @@ type AppNavigatorProps = {
     authenticated: boolean;
 };
 
+/**
+ * Native builds bundle a single Hermes bytecode file (dynamicImportMode: 'eager'), so React.lazy
+ * adds two wasted Suspense fallback commit cycles and lets NavigationContainer.onReady fire before
+ * AuthScreens mounts. Requiring synchronously on demand keeps PublicScreens unloaded when signed in
+ * (and vice versa) while eliminating the Suspense waterfall.
+ */
 function AppNavigator({authenticated}: AppNavigatorProps) {
-    const [hybridApp] = useOnyx(ONYXKEYS.HYBRID_APP);
-
-    const shouldShowAuthScreens = !CONFIG.IS_HYBRID_APP ? authenticated : authenticated && hybridApp?.readyToShowAuthScreens;
-
-    if (shouldShowAuthScreens) {
+    if (authenticated) {
         const AuthScreens = require<ReactComponentModule>('./AuthScreens').default;
-
-        // These are the protected screens and only accessible when an authToken is present
         return <AuthScreens />;
     }
 
     const PublicScreens = require<ReactComponentModule>('./PublicScreens').default;
-
     return <PublicScreens />;
 }
 

@@ -16,13 +16,11 @@ import {bottomTabScreenLayoutWrapper} from '@libs/Navigation/PlatformStackNaviga
 import type {TabNavigatorParamList} from '@libs/Navigation/types';
 import type {SearchKey} from '@libs/SearchKeyUtils';
 
-import HomePage from '@pages/home/HomePage';
-import InsightsPage from '@pages/Insights/InsightsPage';
-
 import CONST from '@src/CONST';
 import NAVIGATORS from '@src/NAVIGATORS';
 import ONYXKEYS from '@src/ONYXKEYS';
 import SCREENS from '@src/SCREENS';
+import type ReactComponentModule from '@src/types/utils/ReactComponentModule';
 
 import type {NavigationState} from '@react-navigation/native';
 
@@ -45,11 +43,14 @@ import tabScreenListeners from './NativeTabNavigator/tabScreenListeners';
 import useNativeFlatNavSearchSection from './NativeTabNavigator/useNativeFlatNavSearchSection';
 import useNativeTabBarOptions from './NativeTabNavigator/useNativeTabBarOptions';
 import useNativeTabNavigator from './NativeTabNavigator/useNativeTabNavigator';
-import ReportsSplitNavigator from './ReportsSplitNavigator';
-import SearchFullscreenNavigator from './SearchFullscreenNavigator';
-import SettingsSplitNavigator from './SettingsSplitNavigator';
 import TabRootGestureController from './TabRootGestureController';
-import WorkspaceNavigator from './WorkspaceNavigator';
+
+const loadHomePage = () => require<ReactComponentModule>('@pages/home/HomePage').default;
+const loadInsightsPage = () => require<ReactComponentModule>('@pages/Insights/InsightsPage').default;
+const loadReportsSplitNavigator = () => require<ReactComponentModule>('./ReportsSplitNavigator').default;
+const loadSearchFullscreenNavigator = () => require<ReactComponentModule>('./SearchFullscreenNavigator').default;
+const loadSettingsSplitNavigator = () => require<ReactComponentModule>('./SettingsSplitNavigator').default;
+const loadWorkspaceNavigator = () => require<ReactComponentModule>('./WorkspaceNavigator').default;
 
 /**
  * Tab Navigator backed by the platform's own tab bar: UITabBar with the liquid glass material on iOS 26, and
@@ -168,11 +169,11 @@ function NativeTabNavigator({isFlatNavTabBarEnabled = false}: NativeTabNavigator
             >
                 <Tab.Screen
                     name={SCREENS.HOME}
-                    component={HomePage}
+                    getComponent={loadHomePage}
                 />
                 <Tab.Screen
                     name={NAVIGATORS.REPORTS_SPLIT_NAVIGATOR}
-                    component={ReportsSplitNavigator}
+                    getComponent={loadReportsSplitNavigator}
                 />
                 {/* The native bar draws its items in this order. */}
                 {isFlatNavTabBarEnabled && (
@@ -193,21 +194,21 @@ function NativeTabNavigator({isFlatNavTabBarEnabled = false}: NativeTabNavigator
                 )}
                 <Tab.Screen
                     name={NAVIGATORS.SEARCH_FULLSCREEN_NAVIGATOR}
-                    component={SearchFullscreenNavigator}
+                    getComponent={loadSearchFullscreenNavigator}
                 />
                 <Tab.Screen
                     name={SCREENS.INSIGHTS}
-                    component={InsightsPage}
+                    getComponent={loadInsightsPage}
                     // The tab opens on Spend dashboard once, then keeps the last dashboard in navigation state until the app restarts.
                     initialParams={{dashboardID: CONST.INSIGHTS.DASHBOARD.SPEND}}
                 />
                 <Tab.Screen
                     name={NAVIGATORS.WORKSPACE_NAVIGATOR}
-                    component={WorkspaceNavigator}
+                    getComponent={loadWorkspaceNavigator}
                 />
                 <Tab.Screen
                     name={NAVIGATORS.SETTINGS_SPLIT_NAVIGATOR}
-                    component={SettingsSplitNavigator}
+                    getComponent={loadSettingsSplitNavigator}
                 />
             </Tab.Navigator>
         </>

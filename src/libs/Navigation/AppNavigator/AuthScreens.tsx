@@ -41,8 +41,6 @@ import NavBarManager from '@libs/NavBarManager';
 import Animations, {InternalPlatformAnimations} from '@libs/Navigation/PlatformStackNavigation/navigationOptions/animation';
 import type {AuthScreensParamList} from '@libs/Navigation/types';
 
-import ConnectionCompletePage from '@pages/ConnectionCompletePage';
-import NotFoundPage from '@pages/ErrorPage/NotFoundPage';
 import {AttachmentModalContextProvider} from '@pages/media/AttachmentModalScreen/AttachmentModalContext';
 import RequireTwoFactorAuthenticationOverlay from '@pages/RequireTwoFactorAuthenticationOverlay';
 import TravelCVVContextProvider from '@pages/settings/Wallet/TravelCVVPage/TravelCVVContextProvider';
@@ -52,6 +50,7 @@ import * as Modal from '@userActions/Modal';
 import CONST from '@src/CONST';
 import NAVIGATORS from '@src/NAVIGATORS';
 import SCREENS from '@src/SCREENS';
+import {useSplashScreenState} from '@src/SplashScreenStateContext';
 import type ReactComponentModule from '@src/types/utils/ReactComponentModule';
 import '@src/libs/subscribeToFullReconnect';
 
@@ -59,6 +58,7 @@ import type {RouteProp} from '@react-navigation/native';
 import type {StackCardInterpolationProps} from '@react-navigation/stack';
 
 import {PortalHost} from '@gorhom/portal';
+import type {ComponentType} from 'react';
 import React, {useEffect} from 'react';
 import {StyleSheet, View} from 'react-native';
 
@@ -71,16 +71,9 @@ import DelegatorConnectGuard from './DelegatorConnectGate';
 import ForcedTransactionReviewHandler from './ForcedTransactionReviewHandler';
 import hideKeyboardOnSwipe from './hideKeyboardOnSwipe';
 import KeyboardShortcutsHandler from './KeyboardShortcutsHandler';
-import {ShareModalStackNavigator} from './ModalStackNavigators';
-import FeatureTrainingModalNavigator from './Navigators/FeatureTrainingModalNavigator';
-import MigratedUserWelcomeModalNavigator from './Navigators/MigratedUserWelcomeModalNavigator';
 import MultifactorAuthenticationModalNavigator from './Navigators/MultifactorAuthenticationModalNavigator';
-import OnboardingModalNavigator from './Navigators/OnboardingModalNavigator';
-import SubmitPlanWelcomeModalNavigator from './Navigators/SubmitPlanWelcomeModalNavigator';
-import TestToolsModalNavigator from './Navigators/TestToolsModalNavigator';
 import {loadRightModalNavigator, loadSearchRouterPage} from './searchRouterLazyLoaders';
 import SubmitIntentDeeplinkHandler from './SubmitIntentDeeplinkHandler';
-import TestDriveDemoNavigator from './TestDriveDemoNavigator';
 import useModalCardStyleInterpolator from './useModalCardStyleInterpolator';
 import useRootNavigatorScreenOptions from './useRootNavigatorScreenOptions';
 import UserStatusHandler from './UserStatusHandler';
@@ -96,8 +89,16 @@ const loadTrackExpensePage = () => require<ReactComponentModule>('../../../pages
 const loadSubmitExpensePage = () => require<ReactComponentModule>('../../../pages/SubmitExpensePage').default;
 const loadPreMountBufferPage = () => require<ReactComponentModule>('../../../pages/PreMountBufferPage').default;
 const loadWorkspaceJoinUser = () => require<ReactComponentModule>('@pages/workspace/WorkspaceJoinUserPage').default;
-
 const loadDynamicCardAuthenticationPage = () => require<ReactComponentModule>('../../../pages/settings/Subscription/DynamicCardAuthenticationPage').default;
+const loadNotFoundPage = () => require<ReactComponentModule>('@pages/ErrorPage/NotFoundPage').default;
+const loadConnectionCompletePage = () => require<ReactComponentModule>('@pages/ConnectionCompletePage').default;
+const loadShareModalStackNavigator = () => require<{ShareModalStackNavigator: ComponentType}>('./ModalStackNavigators').ShareModalStackNavigator;
+const loadMigratedUserWelcomeModalNavigator = () => require<ReactComponentModule>('./Navigators/MigratedUserWelcomeModalNavigator').default;
+const loadSubmitPlanWelcomeModalNavigator = () => require<ReactComponentModule>('./Navigators/SubmitPlanWelcomeModalNavigator').default;
+const loadTestDriveDemoNavigator = () => require<ReactComponentModule>('./TestDriveDemoNavigator').default;
+const loadFeatureTrainingModalNavigator = () => require<ReactComponentModule>('./Navigators/FeatureTrainingModalNavigator').default;
+const loadOnboardingModalNavigator = () => require<ReactComponentModule>('./Navigators/OnboardingModalNavigator').default;
+const loadTestToolsModalNavigator = () => require<ReactComponentModule>('./Navigators/TestToolsModalNavigator').default;
 
 const RootStack = createRootStackNavigator<AuthScreensParamList>();
 
@@ -141,6 +142,8 @@ function AuthScreens() {
     const themeStyles = useThemeStyles();
     const StyleUtils = useStyleUtils();
     const {shouldUseNarrowLayout} = useResponsiveLayout();
+    const {splashScreenState} = useSplashScreenState();
+    const isSplashHidden = splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN;
     const rootNavigatorScreenOptions = useRootNavigatorScreenOptions();
     const modalCardStyleInterpolator = useModalCardStyleInterpolator();
     const {isVisitingSecureLink} = useOnboardingFlowRouter();
@@ -327,7 +330,7 @@ function AuthScreens() {
                         <RootStack.Screen
                             name={SCREENS.NOT_FOUND}
                             options={rootNavigatorScreenOptions.fullScreen}
-                            component={NotFoundPage}
+                            getComponent={loadNotFoundPage}
                         />
                         <RootStack.Screen
                             name={NAVIGATORS.RIGHT_MODAL_NAVIGATOR}
@@ -341,28 +344,28 @@ function AuthScreens() {
                                 ...rootNavigatorScreenOptions.fullScreen,
                                 gestureEnabled: true,
                             }}
-                            component={ShareModalStackNavigator}
+                            getComponent={loadShareModalStackNavigator}
                             listeners={modalScreenListeners}
                         />
                         <RootStack.Screen
                             name={NAVIGATORS.MIGRATED_USER_MODAL_NAVIGATOR}
                             options={rootNavigatorScreenOptions.centeredModalNavigator}
-                            component={MigratedUserWelcomeModalNavigator}
+                            getComponent={loadMigratedUserWelcomeModalNavigator}
                         />
                         <RootStack.Screen
                             name={NAVIGATORS.SUBMIT_PLAN_MODAL_NAVIGATOR}
                             options={rootNavigatorScreenOptions.centeredModalNavigator}
-                            component={SubmitPlanWelcomeModalNavigator}
+                            getComponent={loadSubmitPlanWelcomeModalNavigator}
                         />
                         <RootStack.Screen
                             name={NAVIGATORS.TEST_DRIVE_DEMO_NAVIGATOR}
                             options={rootNavigatorScreenOptions.basicModalNavigator}
-                            component={TestDriveDemoNavigator}
+                            getComponent={loadTestDriveDemoNavigator}
                         />
                         <RootStack.Screen
                             name={NAVIGATORS.FEATURE_TRAINING_MODAL_NAVIGATOR}
                             options={rootNavigatorScreenOptions.centeredModalNavigator}
-                            component={FeatureTrainingModalNavigator}
+                            getComponent={loadFeatureTrainingModalNavigator}
                             listeners={modalScreenListeners}
                         />
                         {/*
@@ -375,7 +378,7 @@ function AuthScreens() {
                             <RootStack.Screen
                                 name={NAVIGATORS.ONBOARDING_MODAL_NAVIGATOR}
                                 options={{...rootNavigatorScreenOptions.onboardingModalNavigator, gestureEnabled: false}}
-                                component={OnboardingModalNavigator}
+                                getComponent={loadOnboardingModalNavigator}
                                 listeners={{
                                     focus: () => {
                                         Modal.setDisableDismissOnEscape(true);
@@ -394,12 +397,12 @@ function AuthScreens() {
                         <RootStack.Screen
                             name={SCREENS.CONNECTION_COMPLETE}
                             options={rootNavigatorScreenOptions.fullScreen}
-                            component={ConnectionCompletePage}
+                            getComponent={loadConnectionCompletePage}
                         />
                         <RootStack.Screen
                             name={SCREENS.BANK_CONNECTION_COMPLETE}
                             options={rootNavigatorScreenOptions.fullScreen}
-                            component={ConnectionCompletePage}
+                            getComponent={loadConnectionCompletePage}
                         />
                         <RootStack.Screen
                             name={SCREENS.DYNAMIC_CARD_AUTHENTICATION}
@@ -424,7 +427,7 @@ function AuthScreens() {
                                     animation: InternalPlatformAnimations.FADE,
                                 },
                             }}
-                            component={TestToolsModalNavigator}
+                            getComponent={loadTestToolsModalNavigator}
                             listeners={modalScreenListeners}
                         />
                     </RootStack.Navigator>
@@ -435,7 +438,7 @@ function AuthScreens() {
                     >
                         <PortalHost name={REQUIRE_2FA_ABOVE_PORTAL_HOST} />
                     </View>
-                    <MultifactorAuthenticationModalNavigator />
+                    {isSplashHidden && <MultifactorAuthenticationModalNavigator />}
                     <SearchRouterModal />
                     <OpenAppFailureModal />
                     <EnableGlobalReimbursementsPayModal />

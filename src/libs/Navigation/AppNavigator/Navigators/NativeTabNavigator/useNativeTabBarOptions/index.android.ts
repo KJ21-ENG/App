@@ -42,6 +42,7 @@ function useNativeTabBarOptions({shouldShowNativeTabBar, dotColors, tabLabels}: 
 
     // The tint only reaches the labels, since the icons arrive already recolored (react-native-screens patch 004).
     const screenOptions: NativeBottomTabNavigationOptions = {
+        lazy: true,
         tabBarActiveTintColor: theme.text,
         tabBarInactiveTintColor: theme.textSupporting,
         tabBarLabelStyle: {fontFamily: styles.textSmall.fontFamily, fontSize: styles.textSmall.fontSize},

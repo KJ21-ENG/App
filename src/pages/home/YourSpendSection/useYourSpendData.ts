@@ -15,6 +15,7 @@ import {getSnapshotFooterTotal, isGroupEntry} from '@libs/SearchUIUtils';
 import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 import SCREENS from '@src/SCREENS';
+import {useSplashScreenState} from '@src/SplashScreenStateContext';
 import type {Card, Policy, Report} from '@src/types/onyx';
 import type {CardFeedWithNumber} from '@src/types/onyx/CardFeeds';
 import type {AnyRequest} from '@src/types/onyx/Request';
@@ -565,9 +566,12 @@ function useYourSpendData(): UseYourSpendDataReturn {
     const {state: approvalRowState, totals: approvalTotals} = useOfflineFrozenSpendRow(isOffline, isApprovalApplicable, approvalRowStateLive, approvalTotalsLive, approvalHash);
     const {state: paymentRowState, totals: paymentTotals} = useOfflineFrozenSpendRow(isOffline, isPaymentApplicable, paymentRowStateLive, paymentTotalsLive, paymentQueryJSON?.hash);
 
+    const {splashScreenState} = useSplashScreenState();
+    const isSplashHidden = splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN;
+
     // One key per search, so a card charge does not also refetch the approval and payment totals.
     const fireCardSearch = () => {
-        if (isOffline || !cardGroupQueryJSON) {
+        if (!isSplashHidden || isOffline || !cardGroupQueryJSON) {
             return;
         }
         search({
@@ -581,7 +585,7 @@ function useYourSpendData(): UseYourSpendDataReturn {
     };
 
     const fireApprovalSearch = () => {
-        if (isOffline || !isApprovalApplicable || !approvalQueryJSON) {
+        if (!isSplashHidden || isOffline || !isApprovalApplicable || !approvalQueryJSON) {
             return;
         }
         search({
@@ -595,7 +599,7 @@ function useYourSpendData(): UseYourSpendDataReturn {
     };
 
     const firePaymentSearch = () => {
-        if (isOffline || !isPaymentApplicable || !paymentQueryJSON) {
+        if (!isSplashHidden || isOffline || !isPaymentApplicable || !paymentQueryJSON) {
             return;
         }
         search({
@@ -608,14 +612,27 @@ function useYourSpendData(): UseYourSpendDataReturn {
         });
     };
 
-    useTabFocusedRefresh(SCREENS.HOME, [isOffline, accountID, cardGroupQueryJSON?.hash, spendDataSignature?.cardExpenses ?? 0].join('|'), fireCardSearch);
+    useTabFocusedRefresh(SCREENS.HOME, [isSplashHidden ? 1 : 0, isOffline, accountID, cardGroupQueryJSON?.hash, spendDataSignature?.cardExpenses ?? 0].join('|'), fireCardSearch);
     useTabFocusedRefresh(
         SCREENS.HOME,
         // The expense counter catches edits on a report that is already outstanding, which leave the report list unchanged.
-        [isOffline, accountID, approvalQueryJSON?.hash, isApprovalApplicable ? 1 : 0, paidGroupPolicyIDs.join(','), outstandingReportTotals, spendDataSignature?.expenses ?? 0].join('|'),
+        [
+            isSplashHidden ? 1 : 0,
+            isOffline,
+            accountID,
+            approvalQueryJSON?.hash,
+            isApprovalApplicable ? 1 : 0,
+            paidGroupPolicyIDs.join(','),
+            outstandingReportTotals,
+            spendDataSignature?.expenses ?? 0,
+        ].join('|'),
         fireApprovalSearch,
     );
-    useTabFocusedRefresh(SCREENS.HOME, [isOffline, accountID, paymentQueryJSON?.hash, isPaymentApplicable ? 1 : 0, reimbursedReportsSignature].join('|'), firePaymentSearch);
+    useTabFocusedRefresh(
+        SCREENS.HOME,
+        [isSplashHidden ? 1 : 0, isOffline, accountID, paymentQueryJSON?.hash, isPaymentApplicable ? 1 : 0, reimbursedReportsSignature].join('|'),
+        firePaymentSearch,
+    );
 
     return {
         approvalRowState,

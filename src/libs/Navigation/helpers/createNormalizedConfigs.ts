@@ -36,30 +36,40 @@ const createConfigItem = (screen: string, routeNames: string[], pattern: string,
     // Normalize pattern to remove any leading, trailing slashes, duplicate slashes etc.
     pattern = pattern.split('/').filter(Boolean).join('/');
 
-    const regex = pattern
-        ? new RegExp(
-              `^(${pattern
-                  .split('/')
-                  .map((it) => {
-                      if (it.startsWith(':')) {
-                          return `(([^/]+\\/)${it.endsWith('?') ? '?' : ''})`;
-                      }
+    // Compile the RegExp lazily on first read instead of compiling 630+ unused RegExps at module load.
+    let compiledRegex: RegExp | undefined;
+    let hasCompiledRegex = false;
 
-                      return `${it === '*' ? '.*' : escape(it)}\\/`;
-                  })
-                  .join('')})`,
-          )
-        : undefined;
-
-    return {
+    const configItem: RouteConfig = {
         screen,
-        regex,
         pattern,
         path,
         // The routeNames array is mutated, so copy it to keep the current state
         routeNames: [...routeNames],
         parse,
+        get regex(): RegExp | undefined {
+            if (!hasCompiledRegex) {
+                hasCompiledRegex = true;
+                compiledRegex = pattern
+                    ? new RegExp(
+                          `^(${pattern
+                              .split('/')
+                              .map((it) => {
+                                  if (it.startsWith(':')) {
+                                      return `(([^/]+\\/)${it.endsWith('?') ? '?' : ''})`;
+                                  }
+
+                                  return `${it === '*' ? '.*' : escape(it)}\\/`;
+                              })
+                              .join('')})`,
+                      )
+                    : undefined;
+            }
+            return compiledRegex;
+        },
     };
+
+    return configItem;
 };
 
 const createNormalizedConfigs = (

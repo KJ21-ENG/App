@@ -12,7 +12,14 @@ import oldRoutes from '@navigation/linkingConfig/OldRoutes';
  *
  * @private - Internal helper. Do not export or use outside this file.
  */
+const patternRegexCache = new Map<string, RegExp>();
+
 function patternToRegex(pattern: string): RegExp {
+    const cached = patternRegexCache.get(pattern);
+    if (cached) {
+        return cached;
+    }
+
     const parts = pattern.split('*');
     let regexStr = '^';
 
@@ -26,7 +33,9 @@ function patternToRegex(pattern: string): RegExp {
 
     regexStr += '(?=[?#]|$)';
 
-    return new RegExp(regexStr);
+    const regex = new RegExp(regexStr);
+    patternRegexCache.set(pattern, regex);
+    return regex;
 }
 
 /**

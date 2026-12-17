@@ -408,19 +408,21 @@ function ConciergePromptBox({isMenuVisible, setIsMenuVisible, isCopyLoading}: Co
                             placeholderTextColor={theme.placeholderText}
                             accessibilityLabel={placeholder}
                         />
-                        {/* Hidden probe stretched to the input's width. Its height reveals whether the long placeholder wraps past one line. */}
-                        <View
-                            pointerEvents="none"
-                            style={styles.conciergePromptBoxPlaceholderProbe}
-                            onLayout={(event) => setLongPlaceholderHeight(event.nativeEvent.layout.height)}
-                        >
-                            <Text
-                                accessible={false}
-                                style={styles.textInputCompose}
+                        {/* Hidden probe stretched to the input's width. Narrow layouts always use shortPlaceholder so skip the probe and extra layout re-render. */}
+                        {!shouldUseNarrowLayout && (
+                            <View
+                                pointerEvents="none"
+                                style={styles.conciergePromptBoxPlaceholderProbe}
+                                onLayout={(event) => setLongPlaceholderHeight(event.nativeEvent.layout.height)}
                             >
-                                {longPlaceholder}
-                            </Text>
-                        </View>
+                                <Text
+                                    accessible={false}
+                                    style={styles.textInputCompose}
+                                >
+                                    {longPlaceholder}
+                                </Text>
+                            </View>
+                        )}
                         {shouldShowPlaceholderSkeleton && (
                             <View
                                 testID={PLACEHOLDER_SKELETON_TEST_ID}
@@ -434,16 +436,18 @@ function ConciergePromptBox({isMenuVisible, setIsMenuVisible, isCopyLoading}: Co
                             </View>
                         )}
                     </View>
-                    <Suggestions
-                        ref={suggestionsRef}
-                        value={value}
-                        selection={selection}
-                        setSelection={setSelection}
-                        updateComment={updateComment}
-                        isComposerFocused={isFocused}
-                        measureParentContainerAndReportCursor={measureParentContainerAndReportCursor}
-                        isGroupPolicyReport={false}
-                    />
+                    {(isFocused || value.length > 0) && (
+                        <Suggestions
+                            ref={suggestionsRef}
+                            value={value}
+                            selection={selection}
+                            setSelection={setSelection}
+                            updateComment={updateComment}
+                            isComposerFocused={isFocused}
+                            measureParentContainerAndReportCursor={measureParentContainerAndReportCursor}
+                            isGroupPolicyReport={false}
+                        />
+                    )}
                     {/* Mirror ComposerSendButton: the justifyContentEnd wrapper stretches to the row height and anchors the send button to the bottom. */}
                     <View style={styles.justifyContentEnd}>
                         <SubmitDraftButton
