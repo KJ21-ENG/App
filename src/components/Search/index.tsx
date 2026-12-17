@@ -144,6 +144,8 @@ import SortableColumnMenu from './SortableColumnMenu';
 import TaskSearchView from './TaskSearchView';
 import TripSearchView from './TripSearchView';
 
+const SEARCH_FADE_DURATION = CONST.SEARCH.ANIMATION.FADE_DURATION;
+
 type SearchProps = {
     /**
      * The query whose results are on screen. While a new search loads, the page keeps showing the previous results, so until the new ones
@@ -1065,9 +1067,9 @@ function Search({
         }
 
         opacity.set(
-            withTiming(0, {duration: CONST.SEARCH.ANIMATION.FADE_DURATION}, () => {
+            withTiming(0, {duration: SEARCH_FADE_DURATION}, () => {
                 setColumnsToShow(currentColumns);
-                opacity.set(withTiming(1, {duration: CONST.SEARCH.ANIMATION.FADE_DURATION}));
+                opacity.set(withTiming(1, {duration: SEARCH_FADE_DURATION}));
             }),
         );
     }, [previousColumns, currentColumns, setColumnsToShow, opacity, offset, isSmallScreenWidth]);
