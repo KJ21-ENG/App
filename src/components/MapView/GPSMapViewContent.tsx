@@ -1,6 +1,7 @@
 import Button from '@components/Button';
 import ImageSVG from '@components/ImageSVG';
 
+import useAppState from '@hooks/useAppState';
 import {useMemoizedLazyExpensifyIcons} from '@hooks/useLazyAsset';
 import useOnyx from '@hooks/useOnyx';
 import useTheme from '@hooks/useTheme';
@@ -12,7 +13,7 @@ import ONYXKEYS from '@src/ONYXKEYS';
 
 import type {MapState} from '@rnmapbox/maps';
 
-import {useFocusEffect} from '@react-navigation/native';
+import {useFocusEffect, useIsFocused} from '@react-navigation/native';
 import Mapbox, {MarkerView} from '@rnmapbox/maps';
 import {useEffect, useRef, useState} from 'react';
 import {View} from 'react-native';
@@ -32,6 +33,11 @@ const LOCATION_PUCK_PULSING = {
     isEnabled: true,
     color: CONST.MAP_CURRENT_LOCATION_FILL_COLOR,
     radius: 40.0,
+};
+
+const LOCATION_PUCK_PULSING_DISABLED = {
+    ...LOCATION_PUCK_PULSING,
+    isEnabled: false,
 };
 
 const CURRENT_LOCATION_PUCK_IMAGE = 'current-location-puck-image';
@@ -58,6 +64,9 @@ function GPSMapViewContent({
 
     const {translate, preferredLocale} = useLocalize();
     useMapboxLanguage(preferredLocale);
+    const isFocused = useIsFocused();
+    const {isForeground} = useAppState();
+    const shouldPulseLocationPuck = isFocused && isForeground;
     const styles = useThemeStyles();
     const theme = useTheme();
     const expensifyIcons = useMemoizedLazyExpensifyIcons(['Crosshair', 'MapCurrentLocationPuck', 'MapCurrentLocation']);
@@ -242,7 +251,7 @@ function GPSMapViewContent({
                 {!!foregroundLocationPermissionsGranted && (
                     <>
                         <Mapbox.LocationPuck
-                            pulsing={LOCATION_PUCK_PULSING}
+                            pulsing={shouldPulseLocationPuck ? LOCATION_PUCK_PULSING : LOCATION_PUCK_PULSING_DISABLED}
                             topImage={CURRENT_LOCATION_PUCK_IMAGE}
                         />
                         <Mapbox.UserLocation
