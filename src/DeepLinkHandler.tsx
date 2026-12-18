@@ -36,7 +36,6 @@ function readReportCollectionsForDeepLink(): Promise<{
     const readReports = new Promise<OnyxCollection<ReportType>>((resolve) => {
         const connection = Onyx.connectWithoutView({
             key: ONYXKEYS.COLLECTION.REPORT,
-            waitForCollectionCallback: true,
             callback: (val) => {
                 connection.unsubscribe();
                 resolve(val);
@@ -46,7 +45,6 @@ function readReportCollectionsForDeepLink(): Promise<{
     const readNVP = new Promise<OnyxCollection<ReportNameValuePairs>>((resolve) => {
         const connection = Onyx.connectWithoutView({
             key: ONYXKEYS.COLLECTION.REPORT_NAME_VALUE_PAIRS,
-            waitForCollectionCallback: true,
             callback: (val) => {
                 connection.unsubscribe();
                 resolve(val);

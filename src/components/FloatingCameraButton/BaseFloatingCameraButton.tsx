@@ -80,7 +80,6 @@ function BaseFloatingCameraButton({icon, style, buttonStyle}: BaseFloatingCamera
         return new Promise((resolve) => {
             const connection = Onyx.connectWithoutView({
                 key: ONYXKEYS.COLLECTION.REPORT,
-                waitForCollectionCallback: true,
                 callback: (reports: OnyxCollection<OnyxTypes.Report>) => {
                     connection.unsubscribe();
                     resolve(getWorkspaceChats(activePolicyID, [accountID], reports).at(0));

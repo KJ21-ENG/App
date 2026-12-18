@@ -182,6 +182,6 @@ function App() {
 
 // On Android, skip eager top-level @sentry/react-native evaluation (saves ~220 ms on mqt_v_js);
 // ErrorBoundary catches React errors and deferred setupSentry() initializes immediately post-splash.
-const WrappedApp = Platform.OS === 'android' ? App : sentryWrap(App, {touchEventBoundaryProps});
+const WrappedApp: React.ComponentType = Platform.OS === 'android' ? App : sentryWrap(App, {touchEventBoundaryProps});
 WrappedApp.displayName = 'App';
 export default WrappedApp;
