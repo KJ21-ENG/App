@@ -15,20 +15,20 @@ type SearchContextProps = {
     children: React.ReactNode;
 };
 
+/**
+ * Keeps the Search context provider tree element structure completely stable across splash hide
+ * (preventing React from unmounting/remounting RootStack, TabNavigator, and HomePage) while
+ * deferring Peggy query parsing, policy scans, and snapshot subscriptions inside sibling hydrators
+ * until after splash hides unless the app booted directly into a Search route.
+ */
 function SearchContextProvider({children}: SearchContextProps) {
     const {splashScreenState} = useSplashScreenState();
-    const isSearchRouteActive = useRootNavigationState((state) => !!getSearchRootParamsFromRootState(state, false));
-    const isSplashHidden = splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN;
-
-    // Defer Peggy query parsing, suggested search visibility scans, and cached snapshot reads
-    // until after splash hides unless the user booted directly into Search.
-    if (!isSplashHidden && !isSearchRouteActive) {
-        return children;
-    }
+    const isSearchRouteActive = useRootNavigationState((state) => (state ? !!getSearchRootParamsFromRootState(state, false) : false));
+    const isActive = splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN || isSearchRouteActive;
 
     return (
-        <SearchQueryProvider>
-            <SearchResultsProvider>
+        <SearchQueryProvider isActive={isActive}>
+            <SearchResultsProvider isActive={isActive}>
                 <SearchSelectionProvider>{children}</SearchSelectionProvider>
             </SearchResultsProvider>
         </SearchQueryProvider>

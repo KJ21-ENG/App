@@ -11448,7 +11448,9 @@ const CONST = {
         },
     },
 
-    SENTRY_LABEL,
+    get SENTRY_LABEL() {
+        return SENTRY_LABEL;
+    },
 
     /**
      * Stable test IDs rendered as `data-testid` on web, used both by tests and by analytics tooling

@@ -8,7 +8,7 @@ import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 import type {SearchResultsInfo} from '@src/types/onyx/SearchResults';
 
-import React, {useState} from 'react';
+import React, {memo, useCallback, useLayoutEffect, useState} from 'react';
 // This provider is the source of the snapshot data that `@hooks/useOnyx` later routes consumers onto,
 // so going through that wrapper here would be self-referential. The wrapper also short-circuits its own
 // logic for snapshot keys (see the snapshot collection guard in `isSnapshotCompatibleKey` in @libs/SnapshotUtils),
@@ -19,10 +19,22 @@ import {useOnyx} from 'react-native-onyx';
 import type {SearchResultsActionsValue, SearchResultsContextValue} from './types';
 
 import {useSearchQueryContext} from './SearchContext';
-import {EMPTY_TRANSACTIONS_BY_REPORT_ID, SearchResultsActionsContext, SearchResultsContext, SearchShouldUseLiveDataContext} from './SearchContextDefinitions';
+import {
+    defaultSearchResultsActions,
+    defaultSearchResultsContext,
+    EMPTY_TRANSACTIONS_BY_REPORT_ID,
+    SearchResultsActionsContext,
+    SearchResultsContext,
+    SearchShouldUseLiveDataContext,
+} from './SearchContextDefinitions';
 
 type SearchResultsProviderProps = {
     children: React.ReactNode;
+    isActive?: boolean;
+};
+
+type SearchResultsHydratorProps = {
+    onUpdate: (shouldUseLiveData: boolean, resultsValue: SearchResultsContextValue, resultsActionsValue: SearchResultsActionsValue) => void;
 };
 
 // Default search info when building from live data
@@ -41,7 +53,7 @@ const defaultSearchInfo: SearchResultsInfo = {
     currency: undefined,
 };
 
-function SearchResultsProvider({children}: SearchResultsProviderProps) {
+const SearchResultsHydrator = memo(function SearchResultsHydrator({onUpdate}: SearchResultsHydratorProps) {
     const {currentSearchHash, currentSearchKey, currentSearchQueryJSON, suggestedSearches} = useSearchQueryContext();
     const currentRecentSearchHash = currentSearchQueryJSON?.recentSearchHash ?? -1;
 
@@ -112,10 +124,49 @@ function SearchResultsProvider({children}: SearchResultsProviderProps) {
         setLastSearchType,
     };
 
+    useLayoutEffect(() => {
+        onUpdate(shouldUseLiveData, resultsValue, resultsActionsValue);
+    });
+
+    return null;
+});
+
+function isSameSearchResults(a: SearchResultsContextValue, b: SearchResultsContextValue): boolean {
+    return (
+        a.currentSearchResults === b.currentSearchResults &&
+        a.currentSearchTransactionsByReportID === b.currentSearchTransactionsByReportID &&
+        a.currentSearchViolations === b.currentSearchViolations &&
+        a.shouldUseLiveData === b.shouldUseLiveData &&
+        a.sortedReportIDs === b.sortedReportIDs &&
+        a.shouldShowFiltersBarLoading === b.shouldShowFiltersBarLoading &&
+        a.lastSearchType === b.lastSearchType
+    );
+}
+
+function SearchResultsProvider({children, isActive = true}: SearchResultsProviderProps) {
+    const [shouldUseLiveData, setShouldUseLiveData] = useState(false);
+    const [resultsValue, setResultsValue] = useState<SearchResultsContextValue>(defaultSearchResultsContext);
+    const [resultsActionsValue, setResultsActionsValue] = useState<SearchResultsActionsValue>(defaultSearchResultsActions);
+
+    const handleUpdate = useCallback((nextLive: boolean, nextResults: SearchResultsContextValue, nextActions: SearchResultsActionsValue) => {
+        setShouldUseLiveData((prev) => (prev === nextLive ? prev : nextLive));
+        setResultsValue((prev) => (isSameSearchResults(prev, nextResults) ? prev : nextResults));
+        setResultsActionsValue((prev) =>
+            prev.setSortedReportIDs === nextActions.setSortedReportIDs &&
+            prev.setShouldShowFiltersBarLoading === nextActions.setShouldShowFiltersBarLoading &&
+            prev.setLastSearchType === nextActions.setLastSearchType
+                ? prev
+                : nextActions,
+        );
+    }, []);
+
     return (
         <SearchShouldUseLiveDataContext value={shouldUseLiveData}>
             <SearchResultsContext value={resultsValue}>
-                <SearchResultsActionsContext value={resultsActionsValue}>{children}</SearchResultsActionsContext>
+                <SearchResultsActionsContext value={resultsActionsValue}>
+                    {isActive && <SearchResultsHydrator onUpdate={handleUpdate} />}
+                    {children}
+                </SearchResultsActionsContext>
             </SearchResultsContext>
         </SearchShouldUseLiveDataContext>
     );

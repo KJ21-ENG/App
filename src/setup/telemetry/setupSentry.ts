@@ -19,7 +19,7 @@ import getAppVersion from '@libs/VersionUtils';
 import CONFIG from '@src/CONFIG';
 import CONST from '@src/CONST';
 
-import * as Sentry from '@sentry/react-native';
+import {init as sentryInit, setTag as sentrySetTag} from '@sentry/react-native';
 
 import pkg from '../../../package.json';
 import makeDebugTransport from './debugTransport';
@@ -50,7 +50,7 @@ function setupSentry(): void {
         urlCredentialFilterIntegration,
     ].filter((integration): integration is NonNullable<typeof integration> => integration !== undefined);
 
-    Sentry.init({
+    sentryInit({
         dsn: CONFIG.SENTRY_DSN,
         // In development, debugTransport replaces the default Sentry transport.
         // When "Send data to Sentry" toggle is ON, it forwards envelopes to Sentry via fetch.
@@ -100,7 +100,7 @@ function setupSentry(): void {
         // profiling needs the same options in the native init as well.
     });
 
-    Sentry.setTag(CONST.TELEMETRY.TAGS.BUILD_TYPE, CONFIG.IS_HYBRID_APP ? CONST.TELEMETRY.BUILD_TYPE_HYBRID_APP : CONST.TELEMETRY.BUILD_TYPE_STANDALONE);
+    sentrySetTag(CONST.TELEMETRY.TAGS.BUILD_TYPE, CONFIG.IS_HYBRID_APP ? CONST.TELEMETRY.BUILD_TYPE_HYBRID_APP : CONST.TELEMETRY.BUILD_TYPE_STANDALONE);
 }
 
 export default setupSentry;

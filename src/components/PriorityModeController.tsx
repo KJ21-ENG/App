@@ -1,6 +1,6 @@
+import {loadIllustrationsChunk} from '@components/Icon/IllustrationLoader';
 import useConfirmModal from '@hooks/useConfirmModal';
 import useEnvironment from '@hooks/useEnvironment';
-import {useMemoizedLazyIllustrations} from '@hooks/useLazyAsset';
 import useLocalize from '@hooks/useLocalize';
 import useOnyx from '@hooks/useOnyx';
 import {useSidebarOrderedReportsState} from '@hooks/useSidebarOrderedReports';
@@ -49,7 +49,6 @@ export default function PriorityModeController() {
     const currentRouteName = useCurrentRouteName();
     const styles = useThemeStyles();
     const StyleUtils = useStyleUtils();
-    const illustrations = useMemoizedLazyIllustrations(['ThreeLeggedLaptopWoman']);
     const {environmentURL} = useEnvironment();
     const {translate} = useLocalize();
     const {showConfirmModal, closeModal} = useConfirmModal();
@@ -65,22 +64,26 @@ export default function PriorityModeController() {
         }
 
         isModalShown.current = true;
-        showConfirmModal({
-            settleOnSessionChange: true,
-            title: translate('focusModeUpdateModal.title'),
-            confirmText: translate('common.buttonConfirm'),
-            shouldShowCancelButton: false,
-            prompt: (
-                <View style={[styles.renderHTML, styles.flexRow]}>
-                    <RenderHTML html={translate('focusModeUpdateModal.prompt', priorityModePageUrl)} />
-                </View>
-            ),
-            image: illustrations.ThreeLeggedLaptopWoman,
-            imageStyles: StyleUtils.getBackgroundColorStyle(colors.pink800),
-            titleStyles: [styles.textHeadline, styles.mbn3],
-        }).then(() => {
-            isModalShown.current = false;
-        });
+        loadIllustrationsChunk()
+            .then((chunk) =>
+                showConfirmModal({
+                    settleOnSessionChange: true,
+                    title: translate('focusModeUpdateModal.title'),
+                    confirmText: translate('common.buttonConfirm'),
+                    shouldShowCancelButton: false,
+                    prompt: (
+                        <View style={[styles.renderHTML, styles.flexRow]}>
+                            <RenderHTML html={translate('focusModeUpdateModal.prompt', priorityModePageUrl)} />
+                        </View>
+                    ),
+                    image: chunk.getIllustration('ThreeLeggedLaptopWoman'),
+                    imageStyles: StyleUtils.getBackgroundColorStyle(colors.pink800),
+                    titleStyles: [styles.textHeadline, styles.mbn3],
+                }),
+            )
+            .finally(() => {
+                isModalShown.current = false;
+            });
     };
 
     // Listen for state changes and trigger the #focus mode when appropriate

@@ -283,7 +283,9 @@ function AuthScreensInitHandler() {
         } else {
             Log.info('[AuthScreens] Sending ReconnectApp');
             trustCachedAppData();
-            App.reconnectApp(initialLastUpdateIDAppliedToClient);
+            schedulePostSplashWork(() => {
+                App.reconnectApp(initialLastUpdateIDAppliedToClient);
+            }, 60);
         }
 
         setUpPoliciesAndNavigate({

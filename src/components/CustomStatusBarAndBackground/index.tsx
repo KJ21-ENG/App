@@ -115,6 +115,10 @@ function CustomStatusBarAndBackground({isNested = false}: CustomStatusBarAndBack
         };
 
         const callUpdateStatusBarBackgroundColor = () => {
+            if (!navigationRef.isReady()) {
+                updateStatusBarAppearance({backgroundColor: currentScreenBackgroundColor});
+                return;
+            }
             statusBarAnimation.set(0);
             statusBarAnimation.set(withDelay(300, withTiming(1)));
         };

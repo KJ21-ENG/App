@@ -16,6 +16,7 @@ import interceptAnonymousUser from '@libs/interceptAnonymousUser';
 import Navigation from '@libs/Navigation/Navigation';
 import {isGroupPolicy} from '@libs/PolicyUtils';
 import {generateReportID, getWorkspaceChats} from '@libs/ReportUtils';
+import {schedulePostSplashWork} from '@libs/startupPreload';
 import {shouldRestrictUserBillableActions} from '@libs/SubscriptionUtils';
 import {getSpan, startSpan} from '@libs/telemetry/activeSpans';
 
@@ -36,6 +37,7 @@ import type {OnyxCollection} from 'react-native-onyx';
 
 import React, {useEffect, useState} from 'react';
 import {Platform, View} from 'react-native';
+import Onyx from 'react-native-onyx';
 
 type FloatingCameraButtonProps = {
     /** Where the button sits. Without it the button floats over the corner the tab bar leaves free. */
@@ -57,8 +59,10 @@ function BaseFloatingCameraButton({icon, style, buttonStyle}: BaseFloatingCamera
     const {accountID} = useCurrentUserPersonalDetails();
 
     useEffect(() => {
-        loadIllustrationsChunk().catch(() => {});
-        loadExpensifyIconsChunk().catch(() => {});
+        schedulePostSplashWork(() => {
+            loadIllustrationsChunk().catch(() => {});
+            loadExpensifyIconsChunk().catch(() => {});
+        }, 500);
     }, []);
 
     const [activePolicyID] = useOnyx(ONYXKEYS.NVP_ACTIVE_POLICY_ID);
@@ -69,41 +73,50 @@ function BaseFloatingCameraButton({icon, style, buttonStyle}: BaseFloatingCamera
     const [amountOwed] = useOnyx(ONYXKEYS.NVP_PRIVATE_AMOUNT_OWED);
     const [reportID] = useState(() => generateReportID());
 
-    const policyChatForActivePolicySelector = (reports: OnyxCollection<OnyxTypes.Report>) => {
+    const lookupPolicyChatForActivePolicy = (): Promise<OnyxTypes.Report | undefined> => {
         if (isEmptyObject(activePolicy) || !isGroupPolicy(activePolicy)) {
-            return undefined;
+            return Promise.resolve(undefined);
         }
-        const policyChatsForActivePolicy = getWorkspaceChats(activePolicyID, [accountID], reports);
-        return policyChatsForActivePolicy.at(0);
+        return new Promise((resolve) => {
+            const connection = Onyx.connectWithoutView({
+                key: ONYXKEYS.COLLECTION.REPORT,
+                waitForCollectionCallback: true,
+                callback: (reports: OnyxCollection<OnyxTypes.Report>) => {
+                    connection.unsubscribe();
+                    resolve(getWorkspaceChats(activePolicyID, [accountID], reports).at(0));
+                },
+            });
+        });
     };
-    const [policyChatForActivePolicy] = useOnyx(ONYXKEYS.COLLECTION.REPORT, {selector: policyChatForActivePolicySelector});
 
     const onPress = () => {
         interceptAnonymousUser(() => {
-            if (policyChatForActivePolicy?.policyID && shouldRestrictUserBillableActions(activePolicy, ownerBillingGracePeriodEnd, userBillingGracePeriodEnds, amountOwed, accountID)) {
-                Navigation.navigate(ROUTES.RESTRICTED_ACTION.getRoute(policyChatForActivePolicy.policyID));
-                return;
-            }
+            lookupPolicyChatForActivePolicy().then((policyChatForActivePolicy) => {
+                if (policyChatForActivePolicy?.policyID && shouldRestrictUserBillableActions(activePolicy, ownerBillingGracePeriodEnd, userBillingGracePeriodEnds, amountOwed, accountID)) {
+                    Navigation.navigate(ROUTES.RESTRICTED_ACTION.getRoute(policyChatForActivePolicy.policyID));
+                    return;
+                }
 
-            const quickActionReportID = policyChatForActivePolicy?.reportID ?? reportID;
+                const quickActionReportID = policyChatForActivePolicy?.reportID ?? reportID;
 
-            startSpan(CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN, {
-                name: CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN,
-                op: CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN,
-                attributes: {
-                    [CONST.TELEMETRY.ATTRIBUTE_REPORT_ID]: quickActionReportID,
-                    [CONST.TELEMETRY.ATTRIBUTE_PLATFORM]: Platform.OS,
-                    [CONST.TELEMETRY.ATTRIBUTE_SOURCE]: 'camera_fab',
-                },
+                startSpan(CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN, {
+                    name: CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN,
+                    op: CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN,
+                    attributes: {
+                        [CONST.TELEMETRY.ATTRIBUTE_REPORT_ID]: quickActionReportID,
+                        [CONST.TELEMETRY.ATTRIBUTE_PLATFORM]: Platform.OS,
+                        [CONST.TELEMETRY.ATTRIBUTE_SOURCE]: 'camera_fab',
+                    },
+                });
+                startSpan(CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN_NAVIGATION, {
+                    name: CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN_NAVIGATION,
+                    op: CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN_NAVIGATION,
+                    parentSpan: getSpan(CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN),
+                });
+
+                Tab.setSelectedTab(CONST.TAB.IOU_REQUEST_TYPE, CONST.IOU.REQUEST_TYPE.SCAN);
+                startMoneyRequest(CONST.IOU.TYPE.CREATE, quickActionReportID, draftTransactionIDs, CONST.IOU.REQUEST_TYPE.SCAN, !!policyChatForActivePolicy?.reportID, undefined, true);
             });
-            startSpan(CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN_NAVIGATION, {
-                name: CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN_NAVIGATION,
-                op: CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN_NAVIGATION,
-                parentSpan: getSpan(CONST.TELEMETRY.SPAN_ENTRY_TO_SCAN),
-            });
-
-            Tab.setSelectedTab(CONST.TAB.IOU_REQUEST_TYPE, CONST.IOU.REQUEST_TYPE.SCAN);
-            startMoneyRequest(CONST.IOU.TYPE.CREATE, quickActionReportID, draftTransactionIDs, CONST.IOU.REQUEST_TYPE.SCAN, !!policyChatForActivePolicy?.reportID, undefined, true);
         }, session);
     };
 

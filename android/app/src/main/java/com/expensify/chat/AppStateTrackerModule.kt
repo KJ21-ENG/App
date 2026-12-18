@@ -20,6 +20,7 @@ class AppStateTrackerModule(reactContext: ReactApplicationContext) : ReactContex
 ) {
     companion object {
         private val mapboxInitialized = AtomicBoolean(false)
+        private val fullyDrawnReported = AtomicBoolean(false)
     }
 
     override fun getName(): String = "AppStateTracker"
@@ -40,9 +41,22 @@ class AppStateTrackerModule(reactContext: ReactApplicationContext) : ReactContex
      */
     @ReactMethod
     fun reportFullyDrawn() {
+        if (!fullyDrawnReported.compareAndSet(false, true)) {
+            return
+        }
         UiThreadUtil.runOnUiThread {
             reactApplicationContext.getCurrentActivity()?.reportFullyDrawn()
         }
+    }
+
+    /**
+     * Starts deferred native SDKs (Sentry, Airship/WorkManager, EmojiCompat, NitroAutoPrefetch)
+     * once the first screen has been drawn.
+     */
+    @ReactMethod
+    fun initPostSplashNativeServices() {
+        val app = reactApplicationContext.applicationContext as? MainApplication
+        app?.initPostSplashNativeServices()
     }
 
     /**

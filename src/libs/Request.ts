@@ -20,6 +20,19 @@ import startRequestPhaseSpan, {getRequestPhaseSpanId} from './telemetry/startReq
 import trackStartupDataRender from './telemetry/trackStartupDataRender';
 
 let middlewares: Middleware[] = [];
+let middlewareRegistrar: (() => void) | undefined;
+
+function setMiddlewareRegistrar(registrar: () => void) {
+    middlewareRegistrar = registrar;
+}
+
+function ensureMiddlewaresRegistered() {
+    if (middlewares.length === 0 && middlewareRegistrar) {
+        const registrar = middlewareRegistrar;
+        middlewareRegistrar = undefined;
+        registrar();
+    }
+}
 
 /** Reauthentication retries the same request object from inside the still-pending original call, so only its newest attempt may record the phase. */
 const latestApplyAttemptByRequest = new WeakMap<WeakKey, number>();
@@ -46,6 +59,7 @@ function makeXHR<TKey extends OnyxKey>(request: Request<TKey>): Promise<Response
 const frameDropIgnoredCommands = new Set<string>(CONST.TELEMETRY.FRAME_DROPS.IGNORED_COMMANDS);
 
 function processWithMiddleware<TKey extends OnyxKey>(request: Request<TKey>, isFromSequentialQueue = false): Promise<Response<TKey> | void> {
+    ensureMiddlewaresRegistered();
     let result = makeXHR(request);
 
     // Frames dropped while the response is processed and applied are attributed to this command (see frameDropMonitor). A 407 is
@@ -143,5 +157,5 @@ function clearMiddlewares() {
     middlewares = [];
 }
 
-export {clearMiddlewares, processWithMiddleware, addMiddleware, getSentAuthState};
+export {clearMiddlewares, processWithMiddleware, addMiddleware, setMiddlewareRegistrar, getSentAuthState};
 export type {Middleware};

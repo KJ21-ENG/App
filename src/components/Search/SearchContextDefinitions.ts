@@ -101,6 +101,10 @@ const SearchSelectionClearGenerationContext = React.createContext(0);
 
 export {
     EMPTY_TRANSACTIONS_BY_REPORT_ID,
+    defaultSearchQueryContext,
+    defaultSearchQueryActions,
+    defaultSearchResultsContext,
+    defaultSearchResultsActions,
     SearchQueryContext,
     SearchQueryActionsContext,
     SearchResultsContext,

@@ -7,7 +7,7 @@ import type ChildrenProps from './types/utils/ChildrenProps';
 import CONFIG from './CONFIG';
 import CONST from './CONST';
 import {allowReportAttributesCompute} from './libs/actions/ReportAttributesCompute';
-import {flushPostSplashWork} from './libs/startupPreload';
+import {flushPostSplashWork, schedulePostSplashWork} from './libs/startupPreload';
 import {addBootsplashBreadcrumb} from './libs/telemetry/bootsplashTelemetry';
 
 type SplashScreenState = ValueOf<typeof CONST.BOOT_SPLASH_STATE>;
@@ -43,13 +43,14 @@ function SplashScreenStateContextProvider({children}: ChildrenProps) {
         setSplashScreenStateRaw(state);
     };
 
-    // Load post-splash-screen modules when the splash screen is hidden
+    // Load post-splash-screen modules in staggered tiers when the splash screen is hidden so
+    // GroupIB main-thread init and full report-attribute recomputation never stall first-frame paint or first tap.
     useEffect(() => {
         if (splashScreenState !== CONST.BOOT_SPLASH_STATE.HIDDEN) {
             return;
         }
-        loadPostSplashScreenModules();
-        allowReportAttributesCompute();
+        schedulePostSplashWork(allowReportAttributesCompute, 350);
+        schedulePostSplashWork(loadPostSplashScreenModules, 850);
         flushPostSplashWork();
     }, [splashScreenState]);
 

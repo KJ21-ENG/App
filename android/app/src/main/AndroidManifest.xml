@@ -262,7 +262,7 @@
             android:exported="false"
             tools:node="remove" />
 
-        <!-- Sentry native SDK is explicitly initialized in MainApplication; remove no-op manifest providers. -->
+        <!-- Sentry native SDK is explicitly initialized post-splash in MainApplication; remove eager manifest providers. -->
         <provider
             android:name="io.sentry.ndk.SentryNdkPreloadProvider"
             android:authorities="${applicationId}.SentryNdkPreloadProvider"
@@ -273,8 +273,13 @@
             android:authorities="${applicationId}.SentryInitProvider"
             android:exported="false"
             tools:node="remove" />
+        <provider
+            android:name="io.sentry.android.core.SentryPerformanceProvider"
+            android:authorities="${applicationId}.SentryPerformanceProvider"
+            android:exported="false"
+            tools:node="remove" />
 
-        <!-- Remove Onfido ML model downloader initializer from main-process startup; Onfido downloads lazily in its own flow. -->
+        <!-- Remove eager Onfido KYC initializers from main-process cold start. -->
         <provider
             android:name="com.onfido.sdk.startup.ModuleInitializerProvider"
             android:authorities="${applicationId}.onfido-startup"
@@ -283,11 +288,22 @@
             <meta-data
                 android:name="com.onfido.sdk.module.document.ml.MlModelInitializerInternal"
                 tools:node="remove" />
+            <meta-data
+                android:name="com.onfido.sdk.initializer.WebViewDirectoryInitializer"
+                tools:node="remove" />
+            <meta-data
+                android:name="com.onfido.sdk.module.document.initializer.DocumentModuleInitializer"
+                tools:node="remove" />
+            <meta-data
+                android:name="com.onfido.sdk.module.welcome.initializer.WelcomeModuleInitializer"
+                tools:node="remove" />
         </provider>
 
-        <!-- Remove eager Mapbox (19 MB .so + 729 static ctors) and WorkManager (Room SQLite) from cold-start androidx.startup.
+        <!-- Remove eager Mapbox (19 MB .so + 729 static ctors), WorkManager (Room SQLite),
+             Urban Airship (which wakes WorkManager + 5 AirshipWorkers), and EmojiCompat from cold-start androidx.startup.
              Mapbox initializes lazily on first MapView via AppStateTracker.ensureMapboxInitialized();
-             WorkManager initializes on demand via MainApplication Configuration.Provider. -->
+             WorkManager initializes on demand via MainApplication Configuration.Provider;
+             Airship + EmojiCompat initialize post-splash via MainApplication.initPostSplashNativeServices(). -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
@@ -301,6 +317,12 @@
                 tools:node="remove" />
             <meta-data
                 android:name="androidx.work.WorkManagerInitializer"
+                tools:node="remove" />
+            <meta-data
+                android:name="com.urbanairship.AirshipInitializer"
+                tools:node="remove" />
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
                 tools:node="remove" />
         </provider>
 

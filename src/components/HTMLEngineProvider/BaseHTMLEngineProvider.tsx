@@ -6,16 +6,23 @@ import FontUtils from '@styles/utils/FontUtils';
 
 import type ChildrenProps from '@src/types/utils/ChildrenProps';
 
-import type {Element} from '@native-html/render';
+import type {CustomTagRendererRecord, Element} from '@native-html/render';
 import type {TextProps} from 'react-native';
 
 import {HTMLContentModel, HTMLElementModel, isDomElement, RenderHTMLConfigProvider, TRenderEngineProvider} from '@native-html/render';
 import React from 'react';
+import {Platform} from 'react-native';
+
+import CONST from '@src/CONST';
+import {useSplashScreenState} from '@src/SplashScreenStateContext';
 
 import {computeEmbeddedMaxWidth} from './htmlEngineUtils';
 import htmlRenderers from './HTMLRenderers';
 import VICTORY_HTML_ELEMENT_MODELS from './HTMLRenderers/VictoryChartRenderer/victoryHtmlElementModels';
 import HTMLRenderersContext from './HTMLRenderersContext';
+
+const EMPTY_HTML_ELEMENT_MODELS = {};
+const EMPTY_HTML_RENDERERS: CustomTagRendererRecord = {};
 
 type BaseHTMLEngineProviderProps = ChildrenProps & {
     textSelectable?: boolean;
@@ -74,10 +81,14 @@ function isElementChildOfTaskTitle(element: Element): boolean {
 // costly invalidations and commits.
 function BaseHTMLEngineProvider({textSelectable = false, children, enableExperimentalBRCollapsing = false}: BaseHTMLEngineProviderProps) {
     const styles = useThemeStyles();
+    const {splashScreenState} = useSplashScreenState();
+    const shouldDeferEngine = Platform.OS === 'android' && splashScreenState !== CONST.BOOT_SPLASH_STATE.HIDDEN;
 
-    // Declare nonstandard tags and their content model here
+    // Declare nonstandard tags and their content model here (deferred on Android cold start since Home renders no RenderHTML)
     /* eslint-disable @typescript-eslint/naming-convention */
-    const customHTMLElementModels = {
+    const customHTMLElementModels = shouldDeferEngine
+        ? EMPTY_HTML_ELEMENT_MODELS
+        : {
         edited: HTMLElementModel.fromCustomModel({
             tagName: 'edited',
             contentModel: HTMLContentModel.textual,
@@ -293,6 +304,7 @@ function BaseHTMLEngineProvider({textSelectable = false, children, enableExperim
     };
     /* eslint-enable @typescript-eslint/naming-convention */
 
+    const activeRenderers = shouldDeferEngine ? EMPTY_HTML_RENDERERS : htmlRenderers;
     const defaultTextProps: TextProps = {selectable: textSelectable, allowFontScaling: false, textBreakStrategy: 'simple', style: styles.overflowVisible};
     const defaultViewProps = {style: [styles.alignItemsStart, styles.userSelectText, styles.mw100]};
     return (
@@ -322,11 +334,11 @@ function BaseHTMLEngineProvider({textSelectable = false, children, enableExperim
             <RenderHTMLConfigProvider
                 defaultTextProps={defaultTextProps}
                 defaultViewProps={defaultViewProps}
-                renderers={htmlRenderers}
+                renderers={activeRenderers}
                 computeEmbeddedMaxWidth={computeEmbeddedMaxWidth}
                 enableExperimentalBRCollapsing={enableExperimentalBRCollapsing}
             >
-                <HTMLRenderersContext.Provider value={htmlRenderers}>{children}</HTMLRenderersContext.Provider>
+                <HTMLRenderersContext.Provider value={activeRenderers}>{children}</HTMLRenderersContext.Provider>
             </RenderHTMLConfigProvider>
         </TRenderEngineProvider>
     );

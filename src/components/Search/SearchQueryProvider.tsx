@@ -22,15 +22,20 @@ import {defaultExpensifyCardSelector} from '@src/selectors/Card';
 import type {NavigationState} from '@react-navigation/routers';
 
 import {useNavigation} from '@react-navigation/native';
-import React, {useState} from 'react';
+import React, {memo, useCallback, useLayoutEffect, useState} from 'react';
 
 import type {SearchQueryActionsValue, SearchQueryContextValue} from './types';
 
 import useSearchKeyParam from './hooks/useSearchKeyParam';
-import {SearchQueryActionsContext, SearchQueryContext} from './SearchContextDefinitions';
+import {defaultSearchQueryActions, defaultSearchQueryContext, SearchQueryActionsContext, SearchQueryContext} from './SearchContextDefinitions';
 
 type SearchQueryProviderProps = {
     children: React.ReactNode;
+    isActive?: boolean;
+};
+
+type SearchQueryHydratorProps = {
+    onUpdate: (queryValue: SearchQueryContextValue, queryActionsValue: SearchQueryActionsValue) => void;
 };
 
 /**
@@ -59,7 +64,7 @@ function splitSearchQueryParams(queryParams: string | undefined) {
     return {query: queryParams.slice(0, separatorIndex), rawQuery: rawQuery || undefined};
 }
 
-function SearchQueryProvider({children}: SearchQueryProviderProps) {
+const SearchQueryHydrator = memo(function SearchQueryHydrator({onUpdate}: SearchQueryHydratorProps) {
     const navigation = useNavigation();
     const {accountID, email} = useCurrentUserPersonalDetails();
     // Extract only the primitive values we need from the resolved Search root route to avoid
@@ -132,9 +137,42 @@ function SearchQueryProvider({children}: SearchQueryProviderProps) {
         getSearchKeyForQuery,
     };
 
+    useLayoutEffect(() => {
+        onUpdate(queryValue, queryActionsValue);
+    });
+
+    return null;
+});
+
+function isSameSearchQuery(a: SearchQueryContextValue, b: SearchQueryContextValue): boolean {
+    return (
+        a.currentSearchHash === b.currentSearchHash &&
+        a.currentSimilarSearchHash === b.currentSimilarSearchHash &&
+        a.currentSearchKey === b.currentSearchKey &&
+        a.currentSearchQueryJSON === b.currentSearchQueryJSON &&
+        a.currentDefaultSearchQueryJSON === b.currentDefaultSearchQueryJSON &&
+        a.shouldResetSearchQuery === b.shouldResetSearchQuery &&
+        a.suggestedSearches === b.suggestedSearches
+    );
+}
+
+function SearchQueryProvider({children, isActive = true}: SearchQueryProviderProps) {
+    const [queryValue, setQueryValue] = useState<SearchQueryContextValue>(defaultSearchQueryContext);
+    const [queryActionsValue, setQueryActionsValue] = useState<SearchQueryActionsValue>(defaultSearchQueryActions);
+
+    const handleUpdate = useCallback((nextQuery: SearchQueryContextValue, nextActions: SearchQueryActionsValue) => {
+        setQueryValue((prev) => (isSameSearchQuery(prev, nextQuery) ? prev : nextQuery));
+        setQueryActionsValue((prev) =>
+            prev.setShouldResetSearchQuery === nextActions.setShouldResetSearchQuery && prev.getSearchKeyForQuery === nextActions.getSearchKeyForQuery ? prev : nextActions,
+        );
+    }, []);
+
     return (
         <SearchQueryContext value={queryValue}>
-            <SearchQueryActionsContext value={queryActionsValue}>{children}</SearchQueryActionsContext>
+            <SearchQueryActionsContext value={queryActionsValue}>
+                {isActive && <SearchQueryHydrator onUpdate={handleUpdate} />}
+                {children}
+            </SearchQueryActionsContext>
         </SearchQueryContext>
     );
 }

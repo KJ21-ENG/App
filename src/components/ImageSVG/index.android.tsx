@@ -8,14 +8,6 @@ import type ImageSVGProps from './types';
 function ImageSVG({src, width = '100%', height = '100%', fill, contentFit = 'cover', style, onLoadEnd}: ImageSVGProps) {
     const isReactComponent = typeof src === 'function';
 
-    // Clear memory cache when unmounting images to avoid memory overload
-    useEffect(() => {
-        const clearMemoryCache = () => Image.clearMemoryCache();
-        return () => {
-            clearMemoryCache();
-        };
-    }, []);
-
     // Call onLoadEnd immediately for React components since they don't have a loading state
     useEffect(() => {
         if (!isReactComponent) {

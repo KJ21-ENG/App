@@ -14,7 +14,7 @@ import type {OnyxCollection} from 'react-native-onyx';
 import type {ValueOf} from 'type-fest';
 
 import {authTokenTypeSelector} from '@selectors/Session';
-import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
+import React, {createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {DeviceEventEmitter} from 'react-native';
 
 import useCollectionDelta from './useCollectionDelta';
@@ -70,7 +70,7 @@ type ReportsToDisplayInLHN = Record<
 
 const EMPTY_REPORTS_TO_DISPLAY: ReportsToDisplayInLHN = {};
 
-const SidebarOrderedReportsStateContext = createContext<SidebarOrderedReportsStateContextValue>({
+const DEFAULT_SIDEBAR_STATE: SidebarOrderedReportsStateContextValue = {
     filteredReportIDs: [],
     orderedReportIDs: [],
     currentReportID: '',
@@ -81,17 +81,21 @@ const SidebarOrderedReportsStateContext = createContext<SidebarOrderedReportsSta
         [CONST.INBOX_TAB.UNREAD]: 0,
     },
     hasStaleUnreadReport: false,
-});
+};
 
-/** The Inbox tab's status alone, so tab bars re-render only when it changes, not on every LHN update. */
-const SidebarChatTabBrickRoadContext = createContext<BrickRoad>(undefined);
-
-const SidebarOrderedReportsActionsContext = createContext<SidebarOrderedReportsActionsContextValue>({
+const DEFAULT_SIDEBAR_ACTIONS: SidebarOrderedReportsActionsContextValue = {
     clearLHNCache: () => {},
     setActiveTab: () => {},
     setStickyReportID: () => {},
     getReportIDsForTab: () => [],
-});
+};
+
+const SidebarOrderedReportsStateContext = createContext<SidebarOrderedReportsStateContextValue>(DEFAULT_SIDEBAR_STATE);
+
+/** The Inbox tab's status alone, so tab bars re-render only when it changes, not on every LHN update. */
+const SidebarChatTabBrickRoadContext = createContext<BrickRoad>(undefined);
+
+const SidebarOrderedReportsActionsContext = createContext<SidebarOrderedReportsActionsContextValue>(DEFAULT_SIDEBAR_ACTIONS);
 
 /** The IDs of the archived reports, sorted so two lists can be compared between renders */
 function getArchivedReportIDs(reportNameValuePairs: OnyxCollection<OnyxTypes.ReportNameValuePairs>): string[] {
@@ -105,20 +109,14 @@ function getArchivedReportIDs(reportNameValuePairs: OnyxCollection<OnyxTypes.Rep
     return archivedReportIDs.sort();
 }
 
+type SidebarOrderedReportsHydratorProps = {
+    currentReportIDForTests?: string;
+    onUpdate: (state: SidebarOrderedReportsStateContextValue, actions: SidebarOrderedReportsActionsContextValue) => void;
+};
+
 // This file does not compile with React Compiler (render-time ref cache below keeps referential
 // stability), so the manual useMemo/useCallback in this provider are load-bearing and must stay.
-function SidebarOrderedReportsContextProvider({
-    children,
-    /**
-     * Only required to make unit tests work, since we
-     * explicitly pass the currentReportID in LHNTestUtils
-     * to SidebarLinksData, so this context doesn't have
-     * access to currentReportID in that case.
-     *
-     * This is a workaround to have currentReportID available in testing environment.
-     */
-    currentReportIDForTests,
-}: SidebarOrderedReportsContextProviderProps) {
+const SidebarOrderedReportsHydrator = memo(function SidebarOrderedReportsHydrator({currentReportIDForTests, onUpdate}: SidebarOrderedReportsHydratorProps) {
     const {localeCompare} = useLocalize();
     const [priorityMode = CONST.PRIORITY_MODE.DEFAULT] = useOnyx(ONYXKEYS.NVP_PRIORITY_MODE);
     const [inboxTab = CONST.INBOX_TAB.ALL] = useOnyx(ONYXKEYS.NVP_INBOX_TAB);
@@ -620,10 +618,36 @@ function SidebarOrderedReportsContextProvider({
         [clearLHNCache, setActiveTab, setStickyReportID, getReportIDsForTab],
     );
 
+    useLayoutEffect(() => {
+        onUpdate(stateValue, actionsValue);
+    }, [onUpdate, stateValue, actionsValue]);
+
+    return null;
+});
+
+function SidebarOrderedReportsContextProvider({children, currentReportIDForTests}: SidebarOrderedReportsContextProviderProps) {
+    const [isReportAttributesComputeDeferred] = useOnyx(ONYXKEYS.RAM_ONLY_IS_REPORT_ATTRIBUTES_COMPUTE_DEFERRED);
+    const [stateValue, setStateValue] = useState<SidebarOrderedReportsStateContextValue>(DEFAULT_SIDEBAR_STATE);
+    const [actionsValue, setActionsValue] = useState<SidebarOrderedReportsActionsContextValue>(DEFAULT_SIDEBAR_ACTIONS);
+    const shouldHydrate = !isReportAttributesComputeDeferred || !!currentReportIDForTests;
+
+    const handleUpdate = useCallback((nextState: SidebarOrderedReportsStateContextValue, nextActions: SidebarOrderedReportsActionsContextValue) => {
+        setStateValue((prev) => (prev === nextState ? prev : nextState));
+        setActionsValue((prev) => (prev === nextActions ? prev : nextActions));
+    }, []);
+
     return (
         <SidebarOrderedReportsStateContext.Provider value={stateValue}>
             <SidebarChatTabBrickRoadContext.Provider value={stateValue.chatTabBrickRoad}>
-                <SidebarOrderedReportsActionsContext.Provider value={actionsValue}>{children}</SidebarOrderedReportsActionsContext.Provider>
+                <SidebarOrderedReportsActionsContext.Provider value={actionsValue}>
+                    {shouldHydrate && (
+                        <SidebarOrderedReportsHydrator
+                            currentReportIDForTests={currentReportIDForTests}
+                            onUpdate={handleUpdate}
+                        />
+                    )}
+                    {children}
+                </SidebarOrderedReportsActionsContext.Provider>
             </SidebarChatTabBrickRoadContext.Provider>
         </SidebarOrderedReportsStateContext.Provider>
     );

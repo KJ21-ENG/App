@@ -8,6 +8,7 @@ import type {Merge} from 'type-fest';
 import HybridAppModule from '@expensify/react-native-hybrid-app';
 import {Logger} from 'expensify-common';
 import lodashIsPlainObject from 'lodash/isPlainObject';
+import {Platform} from 'react-native';
 import AppLogs from 'react-native-app-logs';
 
 import pkg from '../../package.json';
@@ -154,23 +155,26 @@ const Log = new ContextualLogger({
 });
 timeout = setTimeout(() => Log.info('Flushing logs older than 10 minutes', true, {}, true), 10 * 60 * 1000);
 
-// eslint-disable-next-line no-restricted-properties
-const appGroupName = HybridAppModule.isHybridApp() ? 'group.com.expensify' : 'group.com.expensify.new';
-AppLogs.configure({appGroupName, interval: -1});
-AppLogs.registerHandler({
-    filter: '[NotificationService]',
-    handler: ({filter, logs}) => {
-        for (const log of logs) {
-            // Both native and JS logs are captured by the filter so we replace the filter before logging to avoid an infinite loop
-            const message = `[PushNotification] ${log.message.replace(filter, 'NotificationService -')}`;
+if (Platform.OS === 'ios') {
+    // AppGroups NotificationService log forwarding is iOS-only; skip eager native bridge calls on Android.
+    // eslint-disable-next-line no-restricted-properties
+    const appGroupName = HybridAppModule.isHybridApp() ? 'group.com.expensify' : 'group.com.expensify.new';
+    AppLogs.configure({appGroupName, interval: -1});
+    AppLogs.registerHandler({
+        filter: '[NotificationService]',
+        handler: ({filter, logs}) => {
+            for (const log of logs) {
+                // Both native and JS logs are captured by the filter so we replace the filter before logging to avoid an infinite loop
+                const message = `[PushNotification] ${log.message.replace(filter, 'NotificationService -')}`;
 
-            if (log.level === 'error') {
-                Log.hmmm(message);
-            } else {
-                Log.info(message);
+                if (log.level === 'error') {
+                    Log.hmmm(message);
+                } else {
+                    Log.info(message);
+                }
             }
-        }
-    },
-});
+        },
+    });
+}
 
 export default Log;

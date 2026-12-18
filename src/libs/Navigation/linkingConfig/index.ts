@@ -17,7 +17,9 @@ const linkingConfig: LinkingOptions<RootNavigatorParamList> = {
     getStateFromPath: (path, options) => getAdaptedStateFromPath(path, options),
     getPathFromState,
     prefixes,
-    config,
+    get config() {
+        return config;
+    },
     subscribe,
     // Native only: react-navigation reads `filter` in useLinking.native, not on web. There it covers both the
     // initial URL and later `url` events. The native OAuth callback is consumed by the auth session that opened

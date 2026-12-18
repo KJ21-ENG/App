@@ -9,6 +9,11 @@ import {endSpan, getSpan, startSpan} from './telemetry/activeSpans';
 const CURRENT_ONYX_MIGRATION_VERSION = 9;
 
 let inFlightMigrationPromise: Promise<void> | undefined;
+let migrationComplete = false;
+
+function isOnyxMigrationComplete(): boolean {
+    return migrationComplete;
+}
 
 function readMigrationVersion(): Promise<number | undefined> {
     return new Promise((resolve) => {
@@ -72,6 +77,7 @@ export default function migrateOnyx(): Promise<void> {
                 return runAllMigrations();
             })
             .then(() => {
+                migrationComplete = true;
                 const timeElapsed = Date.now() - startTime;
                 Log.info(`[Migrate Onyx] finished in ${timeElapsed}ms`);
                 resolve();
@@ -83,3 +89,5 @@ export default function migrateOnyx(): Promise<void> {
 
     return inFlightMigrationPromise;
 }
+
+export {isOnyxMigrationComplete};

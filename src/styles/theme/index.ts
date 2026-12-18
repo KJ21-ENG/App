@@ -8,10 +8,18 @@ import lightTheme from './themes/light';
 import lightContrastTheme from './themes/light-contrast';
 
 const themes = {
-    [CONST.THEME.LIGHT]: lightTheme,
-    [CONST.THEME.DARK]: darkTheme,
-    [CONST.THEME.LIGHT_CONTRAST]: lightContrastTheme,
-    [CONST.THEME.DARK_CONTRAST]: darkContrastTheme,
+    get [CONST.THEME.LIGHT]() {
+        return lightTheme;
+    },
+    get [CONST.THEME.DARK]() {
+        return darkTheme;
+    },
+    get [CONST.THEME.LIGHT_CONTRAST]() {
+        return lightContrastTheme;
+    },
+    get [CONST.THEME.DARK_CONTRAST]() {
+        return darkContrastTheme;
+    },
 } satisfies Record<ThemePreferenceWithoutSystem, ThemeColors>;
 
 const defaultTheme = themes[CONST.THEME.FALLBACK];

@@ -1,0 +1,208 @@
+diff --git a/node_modules/react-native-onyx/dist/OnyxSubscriptionManager.js b/node_modules/react-native-onyx/dist/OnyxSubscriptionManager.js
+index 33fbd99..d2d7e66 100644
+--- a/node_modules/react-native-onyx/dist/OnyxSubscriptionManager.js
++++ b/node_modules/react-native-onyx/dist/OnyxSubscriptionManager.js
+@@ -148,6 +148,9 @@ class OnyxSubscriptionManager {
+         return collectionKey !== undefined && collectionKey !== key && this.listenersByDep.has(collectionKey);
+     }
+     addListener(dep, listener) {
++        if (typeof dep === 'string' && typeof globalThis.__hydrateOnyxDeferredBootData === 'function' && (dep.startsWith('reportActions_') || dep.startsWith('reportActionsDrafts_') || dep.startsWith('reportActionsReactions_') || dep.startsWith('reportMetadata_') || dep.startsWith('reportDraftComment_')) && !OnyxKeys_1.default.isCollectionKey(dep)) {
++            globalThis.__hydrateOnyxDeferredBootData();
++        }
+         let set = this.listenersByDep.get(dep);
+         if (!set) {
+             set = new Set();
+diff --git a/node_modules/react-native-onyx/dist/OnyxUtils.js b/node_modules/react-native-onyx/dist/OnyxUtils.js
+index e516cb8..feebadd 100644
+--- a/node_modules/react-native-onyx/dist/OnyxUtils.js
++++ b/node_modules/react-native-onyx/dist/OnyxUtils.js
+@@ -734,7 +734,55 @@ function initializeWithDefaultKeyStates() {
+     // This is faster than lazy-loading individual keys because:
+     // 1. One DB transaction instead of hundreds
+     // 2. All subsequent reads are synchronous cache hits
+-    return storage_1.default.getAll()
++    let deferredBootHydrationPromise = null;
++    const hydrateDeferredBootData = () => {
++        if (deferredBootHydrationPromise) {
++            return deferredBootHydrationPromise;
++        }
++        deferredBootHydrationPromise = storage_1.default.getDeferredAll()
++            .then((deferredPairs) => {
++            if (!deferredPairs || deferredPairs.length === 0) {
++                return;
++            }
++            const collectionBatches = new Map();
++            for (const [key, value] of deferredPairs) {
++                if (OnyxKeys_1.default.isRamOnlyKey(key)) {
++                    continue;
++                }
++                if (skippableCollectionMemberIDs.size && OnyxKeys_1.default.getCollectionKey(key)) {
++                    const [, collectionMemberID] = OnyxKeys_1.default.splitCollectionMemberKey(key);
++                    if (skippableCollectionMemberIDs.has(collectionMemberID)) {
++                        continue;
++                    }
++                }
++                if (OnyxCache_1.default.hasCacheForKey(key)) {
++                    continue;
++                }
++                OnyxCache_1.default.set(key, value);
++                OnyxCache_1.default.addLastAccessedKey(key, OnyxKeys_1.default.isCollectionKey(key));
++                const collectionKey = OnyxKeys_1.default.getCollectionKey(key);
++                if (collectionKey) {
++                    let batch = collectionBatches.get(collectionKey);
++                    if (!batch) {
++                        batch = {};
++                        collectionBatches.set(collectionKey, batch);
++                    }
++                    batch[key] = value;
++                }
++                else {
++                    notifyKey(key, value);
++                }
++            }
++            for (const [collectionKey, partial] of collectionBatches) {
++                notifyCollection(collectionKey, partial);
++            }
++        })
++            .catch(() => {});
++        return deferredBootHydrationPromise;
++    };
++    globalThis.__hydrateOnyxDeferredBootData = hydrateDeferredBootData;
++    setTimeout(hydrateDeferredBootData, 2500);
++    return storage_1.default.getBootAll()
+         .then((pairs) => {
+         const allDataFromStorage = {};
+         for (const [key, value] of pairs) {
+diff --git a/node_modules/react-native-onyx/dist/storage/index.js b/node_modules/react-native-onyx/dist/storage/index.js
+index 22530f4..f551903 100644
+--- a/node_modules/react-native-onyx/dist/storage/index.js
++++ b/node_modules/react-native-onyx/dist/storage/index.js
+@@ -49,8 +49,12 @@ let provider = platforms_1.default;
+ const classifyStorageError = provider.classifyError;
+ let shouldKeepInstancesSync = false;
+ let finishInitalization;
++let isStorageInitialized = false;
+ const initPromise = new Promise((resolve) => {
+-    finishInitalization = resolve;
++    finishInitalization = () => {
++        isStorageInitialized = true;
++        resolve();
++    };
+ });
+ /**
+  * Degrade performance by removing the storage provider and only using cache
+@@ -81,15 +85,21 @@ function shouldDegradeOn(error) {
+  * Runs a piece of code and degrades performance if certain errors are thrown
+  */
+ function tryOrDegradePerformance(fn, waitForInitialization = true) {
+-    const initialization = waitForInitialization ? initPromise : Promise.resolve();
+-    return initialization
+-        .then(() => fn())
+-        .catch((error) => {
++    const onError = (error) => {
+         if (shouldDegradeOn(error)) {
+             degradePerformance(error);
+         }
+         return Promise.reject(error);
+-    });
++    };
++    if (!waitForInitialization || isStorageInitialized) {
++        try {
++            return Promise.resolve(fn()).catch(onError);
++        }
++        catch (error) {
++            return onError(error);
++        }
++    }
++    return initPromise.then(() => fn()).catch(onError);
+ }
+ const storage = {
+     /**
+@@ -111,12 +121,32 @@ const storage = {
+      * The rejection is consumed here: an unconsumed one would fire the app's global unhandled-rejection handler.
+      */
+     init() {
+-        tryOrDegradePerformance(provider.init, false).then(finishInitalization, (error) => {
+-            finishInitalization();
+-            if (!shouldDegradeOn(error)) {
++        try {
++            const initResult = provider.init();
++            if (initResult && typeof initResult.then === 'function') {
++                initResult.then(finishInitalization, (error) => {
++                    if (shouldDegradeOn(error)) {
++                        degradePerformance(error);
++                    }
++                    else {
++                        Logger.logAlert(`Storage initialization failed. Original error: ${error instanceof Error ? error.message : String(error)}`);
++                    }
++                    finishInitalization();
++                });
++            }
++            else {
++                finishInitalization();
++            }
++        }
++        catch (error) {
++            if (shouldDegradeOn(error)) {
++                degradePerformance(error);
++            }
++            else {
+                 Logger.logAlert(`Storage initialization failed. Original error: ${error instanceof Error ? error.message : String(error)}`);
+             }
+-        });
++            finishInitalization();
++        }
+     },
+     /**
+      * Get the value of a given key or return `null` if it's not available
+@@ -204,6 +234,8 @@ const storage = {
+      * Returns all key-value pairs from storage in a single batch operation
+      */
+     getAll: () => tryOrDegradePerformance(() => provider.getAll()),
++    getBootAll: () => tryOrDegradePerformance(() => (typeof provider.getBootAll === 'function' ? provider.getBootAll() : provider.getAll())),
++    getDeferredAll: () => tryOrDegradePerformance(() => (typeof provider.getDeferredAll === 'function' ? provider.getDeferredAll() : Promise.resolve([]))),
+     /**
+      * Gets the total bytes of the store
+      */
+diff --git a/node_modules/react-native-onyx/dist/storage/providers/SQLiteProvider.js b/node_modules/react-native-onyx/dist/storage/providers/SQLiteProvider.js
+index e7d0cdc..647b163 100644
+--- a/node_modules/react-native-onyx/dist/storage/providers/SQLiteProvider.js
++++ b/node_modules/react-native-onyx/dist/storage/providers/SQLiteProvider.js
+@@ -306,6 +306,37 @@ const provider = {
+             return JSON.parse(aggregated);
+         });
+     },
++    getBootAll() {
++        if (!readStore) {
++            throw new Error('Store is not initialized!');
++        }
++        // Load all startup-critical keys first; defer bulky chat history/metadata collections until post-splash.
++        const reader = readStore;
++        const sql = "SELECT json_group_array(json_array(record_key, json(valueJSON))) AS aggregated FROM keyvaluepairs WHERE record_key NOT LIKE 'reportActions\\_%' ESCAPE '\\' AND record_key NOT LIKE 'reportActionsDrafts\\_%' ESCAPE '\\' AND record_key NOT LIKE 'reportActionsReactions\\_%' ESCAPE '\\' AND record_key NOT LIKE 'reportMetadata\\_%' ESCAPE '\\' AND record_key NOT LIKE 'reportDraftComment\\_%' ESCAPE '\\';";
++        return readAfterPendingWrites(() => reader.executeAsync(sql)).then(({ rows }) => {
++            var _a;
++            const aggregated = (_a = rows === null || rows === void 0 ? void 0 : rows.item(0)) === null || _a === void 0 ? void 0 : _a.aggregated;
++            if (aggregated == null) {
++                return [];
++            }
++            return JSON.parse(aggregated);
++        });
++    },
++    getDeferredAll() {
++        if (!readStore) {
++            throw new Error('Store is not initialized!');
++        }
++        const reader = readStore;
++        const sql = "SELECT json_group_array(json_array(record_key, json(valueJSON))) AS aggregated FROM keyvaluepairs WHERE record_key LIKE 'reportActions\\_%' ESCAPE '\\' OR record_key LIKE 'reportActionsDrafts\\_%' ESCAPE '\\' OR record_key LIKE 'reportActionsReactions\\_%' ESCAPE '\\' OR record_key LIKE 'reportMetadata\\_%' ESCAPE '\\' OR record_key LIKE 'reportDraftComment\\_%' ESCAPE '\\';";
++        return readAfterPendingWrites(() => reader.executeAsync(sql)).then(({ rows }) => {
++            var _a;
++            const aggregated = (_a = rows === null || rows === void 0 ? void 0 : rows.item(0)) === null || _a === void 0 ? void 0 : _a.aggregated;
++            if (aggregated == null) {
++                return [];
++            }
++            return JSON.parse(aggregated);
++        });
++    },
+     removeItem(key) {
+         if (!removeItemStatement) {
+             throw new Error('Store is not initialized!');

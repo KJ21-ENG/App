@@ -19,7 +19,9 @@ type Selector<T> = (state: NavigationState | undefined) => T;
 function useRootNavigationState<T>(selector: Selector<T>): T {
     const [result, setResult] = useState<T>(() => {
         if (!navigationRef.isReady()) {
-            Log.hmmm('[src/hooks/useRootNavigationState.ts] NavigationRef is not ready. Returning selector value with undefined.');
+            if (__DEV__) {
+                Log.hmmm('[src/hooks/useRootNavigationState.ts] NavigationRef is not ready. Returning selector value with undefined.');
+            }
             return selector(undefined);
         }
         return selector(navigationRef.getRootState());
@@ -34,6 +36,9 @@ function useRootNavigationState<T>(selector: Selector<T>): T {
 
     useEffect(() => {
         const unsubscribe = navigationRef.addListener('state', () => {
+            if (!navigationRef.isReady()) {
+                return;
+            }
             // State from the event data may be incomplete. (defined params but no nested state for the route)
             const newResult = selectorRef.current(navigationRef.getRootState());
             setResult((prev) => (Object.is(prev, newResult) ? prev : newResult));

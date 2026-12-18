@@ -34,6 +34,35 @@ function EarlyRenewalOfferSection() {
     const [eligibility] = useOnyx(ONYXKEYS.EARLY_RENEWAL_OFFER_ELIGIBILITY);
     const {isNonIncentivizedPeriod, isIncentivizedPeriod} = useEarlyRenewalPeriod();
     const policy = usePolicy(eligibility?.nudgePolicyID);
+
+    const adminsRoomReportID = policy?.chatReportIDAdmins?.toString();
+    const canClaim = !!eligibility?.canClaim && (isNonIncentivizedPeriod || isIncentivizedPeriod);
+    const canNudge = eligibility?.canClaim === false && isIncentivizedPeriod && !!policy?.owner && !!adminsRoomReportID && adminsRoomReportID !== '0';
+
+    if (!canClaim && !canNudge) {
+        return null;
+    }
+
+    return (
+        <EarlyRenewalOfferSectionContent
+            canClaim={canClaim}
+            isIncentivizedPeriod={isIncentivizedPeriod}
+            adminsRoomReportID={adminsRoomReportID}
+            policyOwner={policy?.owner}
+            eligibility={eligibility}
+        />
+    );
+}
+
+type EarlyRenewalOfferSectionContentProps = {
+    canClaim: boolean;
+    isIncentivizedPeriod: boolean;
+    adminsRoomReportID?: string;
+    policyOwner?: string;
+    eligibility: ReturnType<typeof useOnyx<typeof ONYXKEYS.EARLY_RENEWAL_OFFER_ELIGIBILITY>>[0];
+};
+
+function EarlyRenewalOfferSectionContent({canClaim, isIncentivizedPeriod, adminsRoomReportID, policyOwner, eligibility}: EarlyRenewalOfferSectionContentProps) {
     const {translate} = useLocalize();
     const showEarlyRenewalConfirmation = useEarlyRenewalConfirmation();
     const {isOffline} = useNetwork();
@@ -42,16 +71,12 @@ function EarlyRenewalOfferSection() {
     const {cardPaddingHorizontal} = useLayoutSpacing();
     const illustrations = useMemoizedLazyIllustrations(['SubscriptionAnnual']);
 
-    const adminsRoomReportID = policy?.chatReportIDAdmins?.toString();
-    const canClaim = !!eligibility?.canClaim && (isNonIncentivizedPeriod || isIncentivizedPeriod);
-    const canNudge = eligibility?.canClaim === false && isIncentivizedPeriod && !!policy?.owner && !!adminsRoomReportID && adminsRoomReportID !== '0';
-
     const openEarlyRenewalDraft = () => {
-        if (!adminsRoomReportID || !policy?.owner) {
+        if (!adminsRoomReportID || !policyOwner) {
             return;
         }
         const message = translate('earlyRenewal.draftMessage', {
-            billingOwnerEmail: policy.owner,
+            billingOwnerEmail: policyOwner,
             subscriptionURL: `${CONST.NEW_EXPENSIFY_URL}${ROUTES.SETTINGS_SUBSCRIPTION.route}`,
         });
         saveReportDraftComment(adminsRoomReportID, message, () => {
@@ -63,10 +88,6 @@ function EarlyRenewalOfferSection() {
         });
     };
 
-    if (!canClaim && !canNudge) {
-        return null;
-    }
-
     const claimTitle = isIncentivizedPeriod ? translate('earlyRenewal.incentivizedTitle') : translate('earlyRenewal.title');
     const claimSubtitle = isIncentivizedPeriod ? translate('earlyRenewal.incentivizedSubtitle') : translate('earlyRenewal.subtitle');
     const claimCTA = isIncentivizedPeriod ? translate('earlyRenewal.claim') : translate('earlyRenewal.renew');
@@ -77,7 +98,7 @@ function EarlyRenewalOfferSection() {
             containerStyles={styles.trialBannerBackgroundColor}
         >
             <OfflineWithFeedback
-                errors={eligibility.errors}
+                errors={eligibility?.errors}
                 onClose={clearEarlyRenewalOfferErrors}
                 errorRowStyles={[styles.pb4, cardPaddingHorizontal]}
             >
@@ -93,7 +114,7 @@ function EarlyRenewalOfferSection() {
                     <Button
                         sentryLabel={canClaim ? CONST.SENTRY_LABEL.HOME_PAGE.EARLY_RENEWAL_CLAIM_BUTTON : CONST.SENTRY_LABEL.HOME_PAGE.EARLY_RENEWAL_NUDGE_BUTTON}
                         isDisabled={canClaim && isOffline}
-                        isLoading={canClaim && !!eligibility.pendingAction}
+                        isLoading={canClaim && !!eligibility?.pendingAction}
                         onPress={canClaim ? showEarlyRenewalConfirmation : openEarlyRenewalDraft}
                         size={CONST.BUTTON_SIZE.SMALL}
                         style={styles.widgetItemButton}

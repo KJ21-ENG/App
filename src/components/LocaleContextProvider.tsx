@@ -118,7 +118,9 @@ function LocaleContextProvider({children}: LocaleContextProviderProps) {
         }
 
         IntlStore.load(localeToApply);
-        setLocale(localeToApply, nvpPreferredLocale);
+        if (localeToApply !== nvpPreferredLocale) {
+            setLocale(localeToApply, nvpPreferredLocale);
+        }
     }, [localeToApply, nvpPreferredLocale]);
 
     // Sync currentLocale from IntlStore after translations finish loading.

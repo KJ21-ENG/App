@@ -20,6 +20,9 @@ function useSidePanelDisplayStatus() {
     const isAnonymousUser = useIsAnonymousUser();
     const isSidePanelVisible = isExtraLargeScreenWidth ? sidePanelNVP?.open : sidePanelNVP?.openNarrowScreen;
     const isIn2FASetupFlow = useRootNavigationState((state) => {
+        if (!state) {
+            return false;
+        }
         const focusedScreen = getDeepestFocusedScreen(state);
         return isTwoFactorSetupScreen(focusedScreen?.name);
     });

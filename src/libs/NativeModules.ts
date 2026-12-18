@@ -13,6 +13,7 @@ type AppStateTrackerModule = {
     getWasAppRelaunchedFromIcon: () => Promise<boolean>;
     // Missing on binaries built before this method was added.
     reportFullyDrawn?: () => void;
+    initPostSplashNativeServices?: () => void;
 };
 
 type RNTextInputResetModule = {

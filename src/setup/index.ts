@@ -3,6 +3,7 @@ import finishCloudflareSignInFromURL from '@libs/CloudflareAccess/finishSignInFr
 import intlPolyfill from '@libs/IntlPolyfill';
 import registerMiddlewares from '@libs/Middleware/register';
 import {startMainQueue} from '@libs/Network';
+import {setMiddlewareRegistrar} from '@libs/Request';
 import ReceiptStorage from '@libs/ReceiptStorage';
 import registerReportActionsPagination from '@libs/registerReportActionsPagination';
 import {schedulePostSplashWork, startStartupPreload} from '@libs/startupPreload';
@@ -13,11 +14,10 @@ import initOnyxDerivedValues from '@userActions/OnyxDerived';
 import {deferReportAttributesCompute} from '@userActions/ReportAttributesCompute';
 import {resetActiveTransactionIDsAfterReload} from '@userActions/TransactionThreadNavigation';
 
-import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 
 import toSortedPolyfill from 'array.prototype.tosorted';
-import {I18nManager, Platform} from 'react-native';
+import {AppState, I18nManager, Platform} from 'react-native';
 import Config from 'react-native-config';
 import Onyx from 'react-native-onyx';
 
@@ -26,6 +26,14 @@ import platformSetup from './platformSetup';
 import telemetry from './telemetry';
 
 const enableDevTools = Config?.USE_REDUX_DEVTOOLS === 'true';
+
+// Inline the tiny boot defaults instead of eagerly evaluating the 11,805-line CONST monolith before Onyx.init().
+const DEFAULT_ACCOUNT_DATA = {
+    errors: null,
+    success: '',
+    isLoading: false,
+};
+const SKIPPABLE_COLLECTION_MEMBER_IDS = ['0', '-1', 'undefined', 'null', 'NaN'];
 
 export default function () {
     toSortedPolyfill.shim();
@@ -57,7 +65,7 @@ export default function () {
         initialKeyStates: {
             // Clear any loading and error messages so they do not appear on app startup
             [ONYXKEYS.SESSION]: {loading: false},
-            [ONYXKEYS.ACCOUNT]: CONST.DEFAULT_ACCOUNT_DATA,
+            [ONYXKEYS.ACCOUNT]: DEFAULT_ACCOUNT_DATA,
             [ONYXKEYS.RAM_ONLY_IS_SIDEBAR_LOADED]: false,
             [ONYXKEYS.MODAL]: {
                 isVisible: false,
@@ -71,7 +79,7 @@ export default function () {
             // Without a default this server-owned NVP has no row until it arrives, and its loading status holds the Search router behind a skeleton
             [ONYXKEYS.RECENT_SEARCHES]: {},
         },
-        skippableCollectionMemberIDs: CONST.SKIPPABLE_COLLECTION_MEMBER_IDS,
+        skippableCollectionMemberIDs: SKIPPABLE_COLLECTION_MEMBER_IDS,
         snapshotMergeKeys: ['pendingAction', 'pendingFields', 'receipt'],
         ramOnlyKeys: [
             ONYXKEYS.RAM_ONLY_EXPENSE_ADDED_GROWL_TRANSACTION_IDS,
@@ -194,30 +202,37 @@ export default function () {
     // after Onyx.init() so native I/O overlaps with telemetry, middlewares, and React mount.
     startStartupPreload();
 
-    registerMiddlewares();
+    // Register API middlewares lazily on the first network request so 25 middleware modules +
+    // API/types.ts (2,229 lines) do not block JS startup before any request is sent.
+    setMiddlewareRegistrar(registerMiddlewares);
 
     telemetry();
 
     // Polyfill the Intl API if locale data is not as expected
     intlPolyfill();
 
-    // Runs before anything can read the carousel, so no screen sees the list left over from before the reload
-    resetActiveTransactionIDsAfterReload();
-
-    restoreHomeTodoReview();
-
-    // Must be imported after Onyx.init() and outside the React lifecycle so that push notification
-    // handlers are registered before any push arrives, including Android headless/background wake-ups.
-    import('@libs/Notification/PushNotification/subscribeToPushNotifications');
-
-    // Imports are evaluated lazily on native and no component mounts in a headless start, so nothing else would
-    // load this module there. Load it here so the Sentry user is set in every JS runtime.
-    import('@libs/telemetry/TelemetrySynchronizer');
-
     // Must run after Onyx.init(): a completed exchange persists the session
     finishCloudflareSignInFromURL();
 
-    startMainQueue();
+    if (Platform.OS !== 'android' || AppState.currentState === 'background') {
+        resetActiveTransactionIDsAfterReload();
+        restoreHomeTodoReview();
+        import('@libs/Notification/PushNotification/subscribeToPushNotifications');
+        import('@libs/telemetry/TelemetrySynchronizer');
+        startMainQueue();
+    } else {
+        // On Android foreground cold start, defer non-critical queue timers, Airship JS registration,
+        // and telemetry synchronization until after first draw so Hermes stays clear for Home.
+        schedulePostSplashWork(() => {
+            resetActiveTransactionIDsAfterReload();
+            restoreHomeTodoReview();
+            startMainQueue();
+        }, 150);
+        schedulePostSplashWork(() => {
+            import('@libs/Notification/PushNotification/subscribeToPushNotifications');
+            import('@libs/telemetry/TelemetrySynchronizer');
+        }, 450);
+    }
 
     // Defer non-first-screen full-collection subscriptions and background housekeeping until after
     // the boot splash hides so SQLite and Hermes stay clear for the first screen render.
@@ -226,10 +241,12 @@ export default function () {
     schedulePostSplashWork(() => {
         initOnyxDerivedValues();
         registerReportActionsPagination();
+    }, 350);
+    schedulePostSplashWork(() => {
         cleanupPreMountedDraftReports();
         ReceiptStorage.sweepLeftovers();
         setDeviceID();
-    });
+    }, 700);
 
     // AndroidManifest already sets android:supportsRtl="false"; skip redundant native I18nManager calls on Android.
     if (Platform.OS !== 'android') {

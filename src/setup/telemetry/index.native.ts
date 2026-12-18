@@ -9,7 +9,8 @@ import CONST from '@src/CONST';
 import type {Span} from '@sentry/core';
 
 import {AppStartTimeNitroModule} from '@expensify/nitro-utils';
-import * as Sentry from '@sentry/react-native';
+import {startInactiveSpan} from '@sentry/react-native';
+import {Platform} from 'react-native';
 
 import reportModuleInitTimes from './reportModuleInitTimes';
 import setupSentry from './setupSentry';
@@ -58,7 +59,7 @@ function reportStartupMarkers(startupSpan: Span, nativeAppStartTimeMs: number) {
                 continue;
             }
             const spanName = STARTUP_STAGE_SPAN_NAMES[name] ?? name;
-            const stageSpan = Sentry.startInactiveSpan({
+            const stageSpan = startInactiveSpan({
                 name: spanName,
                 op: spanName,
                 parentSpan: startupSpan,
@@ -73,7 +74,7 @@ function reportStartupMarkers(startupSpan: Span, nativeAppStartTimeMs: number) {
         // Gate on stage spans, not raw markers — flag-only markers leave previousTimestampMs at app
         // start, which would mislabel the whole native head as JS init.
         if (stageSpanCount > 0) {
-            const jsInitSpan = Sentry.startInactiveSpan({
+            const jsInitSpan = startInactiveSpan({
                 name: CONST.TELEMETRY.SPAN_STARTUP_NEW_DOT_JS_INIT,
                 op: CONST.TELEMETRY.SPAN_STARTUP_NEW_DOT_JS_INIT,
                 parentSpan: startupSpan,
@@ -86,9 +87,9 @@ function reportStartupMarkers(startupSpan: Span, nativeAppStartTimeMs: number) {
     }
 }
 
-export default function (): void {
+function initTelemetry(): void {
     setupSentry();
-    schedulePostSplashWork(startFrameDropMonitor);
+    schedulePostSplashWork(startFrameDropMonitor, 500);
 
     let nativeAppStartTimeMs: number | undefined;
     try {
@@ -130,4 +131,14 @@ export default function (): void {
         const moduleNames = typeof __moduleNames !== 'undefined' ? (__moduleNames as Record<string, string>) : undefined;
         reportModuleInitTimes(initTimes, moduleNames, 100);
     });
+}
+
+export default function (): void {
+    // On Android, defer JS Sentry SDK evaluation + NitroModules C++ load until after first draw
+    // (saves ~240 ms on mqt_v_js during cold start; native crashes are handled natively).
+    if (Platform.OS === 'android') {
+        schedulePostSplashWork(initTelemetry, 400);
+        return;
+    }
+    initTelemetry();
 }

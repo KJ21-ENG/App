@@ -215,18 +215,18 @@ function canNavigate(methodName: string, params: CanNavigateParams = {}): boolea
 /**
  * Extracts from the topmost report its id.
  */
-const getTopmostReportId = (state = navigationRef.getState()) => getTopmostReportParams(state)?.reportID;
+const getTopmostReportId = (state = navigationRef.isReady() ? navigationRef.getState() : undefined) => getTopmostReportParams(state)?.reportID;
 
 /**
  * Extracts the report ID the user is focused on across RHP, central-pane inbox, and search fullscreen.
  * Prefer this over getTopmostReportId when suppressing notifications; getTopmostReportId only reads the central-pane report.
  */
-const getFocusedReportId = (state = navigationRef.getState()) => getFocusedReportParams(state)?.reportID;
+const getFocusedReportId = (state = navigationRef.isReady() ? navigationRef.getState() : undefined) => getFocusedReportParams(state)?.reportID;
 
 /**
  * Extracts from the topmost report its action id.
  */
-const getTopmostReportActionId = (state = navigationRef.getState()) => getTopmostReportParams(state)?.reportActionID;
+const getTopmostReportActionId = (state = navigationRef.isReady() ? navigationRef.getState() : undefined) => getTopmostReportParams(state)?.reportActionID;
 
 /**
  * Re-exporting the closeRHPFlow here to fill in default value for navigationRef. The closeRHPFlow isn't defined in this file to avoid cyclic dependencies.
@@ -1423,7 +1423,9 @@ function preInsertFullscreenUnderRHP(route: Route) {
     captureBufferTransaction(stateAfter, wasTabSwitched);
 }
 
-function getTopmostSearchReportRouteParams(state = navigationRef.getRootState()): RightModalNavigatorParamList[typeof SCREENS.RIGHT_MODAL.SEARCH_REPORT] | undefined {
+function getTopmostSearchReportRouteParams(
+    state = navigationRef.isReady() ? navigationRef.getRootState() : undefined,
+): RightModalNavigatorParamList[typeof SCREENS.RIGHT_MODAL.SEARCH_REPORT] | undefined {
     if (!state) {
         return undefined;
     }
@@ -1439,7 +1441,7 @@ function getTopmostSearchReportRouteParams(state = navigationRef.getRootState())
     return lastSearchReport?.params as RightModalNavigatorParamList[typeof SCREENS.RIGHT_MODAL.SEARCH_REPORT] | undefined;
 }
 
-function getTopmostSearchReportID(state = navigationRef.getRootState()): string | undefined {
+function getTopmostSearchReportID(state = navigationRef.isReady() ? navigationRef.getRootState() : undefined): string | undefined {
     const params = getTopmostSearchReportRouteParams(state);
     return params?.reportID;
 }

@@ -1,7 +1,7 @@
 import {PortalProvider} from '@gorhom/portal';
-import * as Sentry from '@sentry/react-native';
+import {wrap as sentryWrap} from '@sentry/react-native';
 import {maybeCompleteAuthSession} from 'expo-web-browser';
-import React, {useEffect} from 'react';
+import React, {useEffect, useState} from 'react';
 import {LogBox, Platform, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {PickerStateProvider} from 'react-native-picker-select';
@@ -48,13 +48,28 @@ import useDefaultDragAndDrop from './hooks/useDefaultDragAndDrop';
 import useRescueStuckReportTextSelection from './hooks/useRescueStuckReportTextSelection';
 import HybridAppHandler from './HybridAppHandler';
 import OnyxUpdateManager from './libs/actions/OnyxUpdateManager';
-import './libs/HybridApp';
+import migrateOnyx, {isOnyxMigrationComplete} from './libs/migrateOnyx';
+import {schedulePostSplashWork} from './libs/startupPreload';
 import touchEventBoundaryProps from './libs/telemetry/touchEventBoundaryProps';
 import {ConciergeChatHistoryProvider} from './pages/inbox/ConciergeChatHistoryContext';
-import './setup/backgroundLocationTrackingTask';
-import './setup/backgroundTask';
-import './setup/hybridApp';
 import {SplashScreenStateContextProvider} from './SplashScreenStateContext';
+
+if (CONFIG.IS_HYBRID_APP) {
+    require('./libs/HybridApp');
+    require('./setup/hybridApp');
+}
+
+if (Platform.OS !== 'android') {
+    require('./setup/backgroundLocationTrackingTask');
+    require('./setup/backgroundTask');
+} else {
+    // On Android foreground cold start, defer Expo TaskManager (94 ms JSI init + 36 Parcel errors)
+    // and background fetch task registration until after first screen draw.
+    schedulePostSplashWork(() => {
+        require('./setup/backgroundLocationTrackingTask');
+        require('./setup/backgroundTask');
+    }, 600);
+}
 
 // This is needed to close pop-up window during logout for users logged in via SSO (not needed on Android cold start)
 if (Platform.OS !== 'android') {
@@ -75,8 +90,19 @@ const StrictModeWrapper = CONFIG.USE_REACT_STRICT_MODE_IN_DEV ? React.StrictMode
 function App() {
     useDefaultDragAndDrop();
     useRescueStuckReportTextSelection();
+    const [isOnyxReady, setIsOnyxReady] = useState(() => Platform.OS !== 'android' || isOnyxMigrationComplete());
 
     useEffect(() => {
+        if (!isOnyxReady) {
+            migrateOnyx().then(() => setIsOnyxReady(true));
+        }
+    }, [isOnyxReady]);
+
+    useEffect(() => {
+        if (Platform.OS === 'android') {
+            schedulePostSplashWork(() => OnyxUpdateManager(), 100);
+            return;
+        }
         OnyxUpdateManager();
     }, []);
 
@@ -84,7 +110,7 @@ function App() {
         <StrictModeWrapper>
             <SplashScreenStateContextProvider>
                 <InitialURLContextProvider>
-                    <HybridAppHandler />
+                    {CONFIG.IS_HYBRID_APP && <HybridAppHandler />}
 
                     <GestureHandlerRootView style={fill}>
                         {/* Initialize metrics early to ensure the UI renders even when NewDot is hidden.
@@ -102,47 +128,49 @@ function App() {
                                 fsClass={CONST.FULLSTORY.CLASS.UNMASK}
                                 onTouchStart={dismissPinnedChartTooltip}
                             >
-                                <ComposeProviders
-                                    components={[
-                                        OnyxListItemProvider,
-                                        CurrentUserPersonalDetailsProvider,
-                                        LocaleContextProvider,
-                                        CurrencyListContextProvider,
-                                        ThemeProvider,
-                                        ThemeStylesProvider,
-                                        ThemeIllustrationsProvider,
-                                        SVGDefinitionsProvider,
-                                        HTMLEngineProvider,
-                                        PortalProvider,
-                                        PopoverContextProvider,
-                                        CurrentReportIDContextProvider,
-                                        ConciergeChatHistoryProvider,
-                                        ScrollOffsetContextProvider,
-                                        PickerStateProvider,
-                                        EnvironmentProvider,
-                                        CustomStatusBarAndBackgroundContextProvider,
-                                        ActiveElementRoleProvider,
-                                        ActionSheetAwareScrollViewProvider,
-                                        KeyboardProvider,
-                                        KeyboardStateProvider,
-                                        InputBlurContextProvider,
-                                        FullScreenBlockingViewContextProvider,
-                                        FullScreenLoaderContextProvider,
-                                        ModalProvider,
-                                        SidePanelContextProvider,
-                                        EditingCellProvider,
-                                        AvatarTooltipsProvider,
-                                    ]}
-                                >
-                                    <CustomStatusBarAndBackground />
-                                    <ErrorBoundary errorMessage="NewExpensify crash caught by error boundary">
-                                        <ColorSchemeWrapper>
-                                            <Expensify />
-                                        </ColorSchemeWrapper>
-                                    </ErrorBoundary>
-                                    <NavigationBar />
-                                    <LandscapeKeyboardDismissAreas />
-                                </ComposeProviders>
+                                {isOnyxReady ? (
+                                    <ComposeProviders
+                                        components={[
+                                            OnyxListItemProvider,
+                                            CurrentUserPersonalDetailsProvider,
+                                            LocaleContextProvider,
+                                            CurrencyListContextProvider,
+                                            ThemeProvider,
+                                            ThemeStylesProvider,
+                                            ThemeIllustrationsProvider,
+                                            SVGDefinitionsProvider,
+                                            HTMLEngineProvider,
+                                            PortalProvider,
+                                            PopoverContextProvider,
+                                            CurrentReportIDContextProvider,
+                                            ConciergeChatHistoryProvider,
+                                            ScrollOffsetContextProvider,
+                                            PickerStateProvider,
+                                            EnvironmentProvider,
+                                            CustomStatusBarAndBackgroundContextProvider,
+                                            ActiveElementRoleProvider,
+                                            ActionSheetAwareScrollViewProvider,
+                                            KeyboardProvider,
+                                            KeyboardStateProvider,
+                                            InputBlurContextProvider,
+                                            FullScreenBlockingViewContextProvider,
+                                            FullScreenLoaderContextProvider,
+                                            ModalProvider,
+                                            SidePanelContextProvider,
+                                            EditingCellProvider,
+                                            AvatarTooltipsProvider,
+                                        ]}
+                                    >
+                                        <CustomStatusBarAndBackground />
+                                        <ErrorBoundary errorMessage="NewExpensify crash caught by error boundary">
+                                            <ColorSchemeWrapper>
+                                                <Expensify />
+                                            </ColorSchemeWrapper>
+                                        </ErrorBoundary>
+                                        <NavigationBar />
+                                        <LandscapeKeyboardDismissAreas />
+                                    </ComposeProviders>
+                                ) : null}
                             </View>
                         </SafeAreaProvider>
                     </GestureHandlerRootView>
@@ -152,6 +180,8 @@ function App() {
     );
 }
 
-const WrappedApp = Sentry.wrap(App, {touchEventBoundaryProps});
+// On Android, skip eager top-level @sentry/react-native evaluation (saves ~220 ms on mqt_v_js);
+// ErrorBoundary catches React errors and deferred setupSentry() initializes immediately post-splash.
+const WrappedApp = Platform.OS === 'android' ? App : sentryWrap(App, {touchEventBoundaryProps});
 WrappedApp.displayName = 'App';
 export default WrappedApp;

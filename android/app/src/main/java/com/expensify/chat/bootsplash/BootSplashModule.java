@@ -38,7 +38,7 @@ public class BootSplashModule extends ReactContextBaseJavaModule implements Life
   private static boolean mShouldKeepOnScreen = true;
   private static boolean mHidePending = false;
   private static boolean mIsDismissing = false;
-  private static final long NATIVE_FADE_DURATION_MS = 120L;
+  private static final long NATIVE_FADE_DURATION_MS = 80L;
 
   @Nullable
   private static BootSplashDialog mDialog = null;
@@ -280,6 +280,11 @@ public class BootSplashModule extends ReactContextBaseJavaModule implements Life
           clearPromiseQueue();
         } else if (!mIsDismissing) {
           mIsDismissing = true;
+          // Report fully drawn as soon as the rendered React surface is ready and splash dismissal starts,
+          // rather than delaying ActivityTaskManager's Fully drawn timestamp behind the fade animation.
+          try {
+            activity.reportFullyDrawn();
+          } catch (Exception ignored) {}
           dismissDialog(mDialog, new Runnable() {
             @Override
             public void run() {

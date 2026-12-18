@@ -43,16 +43,33 @@ function getCountdownSubtitle(translate: ReturnType<typeof useLocalize>['transla
 }
 
 function FreeTrialSection() {
-    const {translate} = useLocalize();
-    const theme = useTheme();
-    const styles = useThemeStyles();
-    const {cardPaddingHorizontal} = useLayoutSpacing();
-    const illustrations = useMemoizedLazyIllustrations(['TreasureChest']);
     const {shouldShowFreeTrialSection, discountType, daysLeft, discountInfo} = useFreeTrial();
 
     if (!shouldShowFreeTrialSection) {
         return null;
     }
+
+    return (
+        <FreeTrialSectionContent
+            discountType={discountType}
+            daysLeft={daysLeft}
+            discountInfo={discountInfo}
+        />
+    );
+}
+
+type FreeTrialSectionContentProps = {
+    discountType: DiscountType;
+    daysLeft: number;
+    discountInfo: DiscountInfo | null;
+};
+
+function FreeTrialSectionContent({discountType, daysLeft, discountInfo}: FreeTrialSectionContentProps) {
+    const {translate} = useLocalize();
+    const theme = useTheme();
+    const styles = useThemeStyles();
+    const {cardPaddingHorizontal} = useLayoutSpacing();
+    const illustrations = useMemoizedLazyIllustrations(['TreasureChest']);
 
     const title = translate('homePage.freeTrialSection.title', {count: daysLeft});
 

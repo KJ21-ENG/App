@@ -10,7 +10,10 @@ import android.content.res.Configuration
 import android.database.CursorWindow
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.multidex.MultiDexApplication
 import androidx.work.Configuration as WorkManagerConfiguration
 import com.expensify.chat.bootsplash.BootSplashPackage
@@ -32,9 +35,48 @@ import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 
 class MainApplication : MultiDexApplication(), ReactApplication, WorkManagerConfiguration.Provider {
     private var plaidLinkActivity: WeakReference<Activity>? = null
+    private val postSplashNativeInitialized = AtomicBoolean(false)
 
     override fun getWorkManagerConfiguration(): WorkManagerConfiguration =
         WorkManagerConfiguration.Builder().build()
+
+    /**
+     * Initializes non-critical native SDKs (Sentry native, Urban Airship / WorkManager,
+     * EmojiCompat, and Nitro AutoPrefetcher) off the cold-start critical path once Home is drawn.
+     */
+    fun initPostSplashNativeServices() {
+        if (!postSplashNativeInitialized.compareAndSet(false, true)) {
+            return
+        }
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            try {
+                SentryNativeSDKManager.initialize(this)
+            } catch (_: Throwable) {
+            }
+            try {
+                val autopilotClass = Class.forName("com.urbanairship.Autopilot")
+                val takeOff = autopilotClass.getMethod("automaticTakeOff", Application::class.java)
+                takeOff.invoke(null, this)
+            } catch (_: Throwable) {
+            }
+            try {
+                AutoPrefetcher.prefetchOnStart(this)
+            } catch (_: Throwable) {
+            }
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    val appInitializerClass = Class.forName("androidx.startup.AppInitializer")
+                    val getInstance = appInitializerClass.getMethod("getInstance", android.content.Context::class.java)
+                    val initializer = getInstance.invoke(null, applicationContext)
+                    val initComponent = appInitializerClass.getMethod("initializeComponent", Class::class.java)
+                    val emojiInitClass = Class.forName("androidx.emoji2.text.EmojiCompatInitializer")
+                    initComponent.invoke(initializer, emojiInitClass)
+                } catch (_: Throwable) {
+                }
+            }
+        }, "PostSplashNativeInit").start()
+    }
 
     override val reactHost: ReactHost by lazy {
         getDefaultReactHost(
@@ -71,22 +113,16 @@ class MainApplication : MultiDexApplication(), ReactApplication, WorkManagerConf
         // Install certificate pinning for React Native's shared OkHttp client (covers fetch(),
         // react-native-blob-util, etc.). Must run before any networking starts.
         CertificatePinning.install()
-        // This is the entrypoint for prefetching with `react-native-nitro-fetch`.
-        try {
-            AutoPrefetcher.prefetchOnStart(this)
-        } catch (_: Throwable) {
-            System.err.println("Error initializing Nitro `AutoPrefetcher`")
-        }
 
         // Start React Native and pre-warm ReactHost immediately so Hermes + JS bundle load
         // overlaps with custom fonts, Activity creation, and window inflation.
         loadReactNative(this)
         reactHost.start()
 
-        // Initialize Sentry native SDK off the main thread so it does not stall first Activity creation.
-        Thread({
-            SentryNativeSDKManager.initialize(this)
-        }, "SentryNativeInit").start()
+        // Safety fallback: initialize deferred native SDKs after 6s even on headless/crash launches.
+        Handler(Looper.getMainLooper()).postDelayed({
+            initPostSplashNativeServices()
+        }, 6000L)
 
         // Plaid's LinkActivity calls setRequestedOrientation(PORTRAIT) in its own onCreate(),
         // which forces the UI to portrait even when the device is in landscape. We override it

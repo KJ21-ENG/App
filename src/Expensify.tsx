@@ -31,7 +31,8 @@ import {initReconnect} from './libs/actions/Reconnect';
 import * as ActiveClientManager from './libs/ActiveClientManager';
 import {isSafari} from './libs/Browser';
 import Log from './libs/Log';
-import migrateOnyx from './libs/migrateOnyx';
+import migrateOnyx, {isOnyxMigrationComplete} from './libs/migrateOnyx';
+import {getCachedInitialURL} from './libs/startupPreload';
 // This lib needs to be imported for its module-level NetInfo and Onyx subscriptions
 import './libs/NetworkState';
 import Navigation from './libs/Navigation/Navigation';
@@ -63,10 +64,11 @@ Onyx.registerLogger(({level, message, parameters}) => {
 function Expensify() {
     const appStateChangeListener = useRef<EventSubscription | null>(null);
     const [isNavigationReady, setIsNavigationReady] = useState(false);
-    const [isOnyxMigrated, setIsOnyxMigrated] = useState(false);
+    const [isOnyxMigrated, setIsOnyxMigrated] = useState(() => isOnyxMigrationComplete());
     const {splashScreenState} = useSplashScreenState();
     const {setSplashScreenState} = useSplashScreenActions();
-    const [hasAttemptedToOpenPublicRoom, setAttemptedToOpenPublicRoom] = useState(false);
+    const cachedInitialUrlAtMount = getCachedInitialURL();
+    const [hasAttemptedToOpenPublicRoom, setAttemptedToOpenPublicRoom] = useState(() => cachedInitialUrlAtMount.resolved && !cachedInitialUrlAtMount.url);
     const {preferredLocale} = useLocalize();
     const [lastRoute] = useOnyx(ONYXKEYS.LAST_ROUTE);
     const [isCheckingPublicRoom = true] = useOnyx(ONYXKEYS.RAM_ONLY_IS_CHECKING_PUBLIC_ROOM);
@@ -92,7 +94,7 @@ function Expensify() {
 
     const bootsplashSpan = useRef<Sentry.Span>(null);
 
-    const [initialUrl, setInitialUrlState] = useState<string | null | undefined>(undefined);
+    const [initialUrl, setInitialUrlState] = useState<string | null | undefined>(() => (cachedInitialUrlAtMount.resolved ? cachedInitialUrlAtMount.url : undefined));
     const {setIsAuthenticatedAtStartup} = useInitialURLActions();
 
     const handleInitialUrl = useCallback((url: string | null) => {
@@ -236,13 +238,18 @@ function Expensify() {
     }, []);
 
     const onSplashHide = useCallback(() => {
-        setSplashScreenState(CONST.BOOT_SPLASH_STATE.HIDDEN);
+        reportFullyDrawn();
         endSpan(CONST.TELEMETRY.SPAN_OD_ND_TRANSITION);
         endSpan(CONST.TELEMETRY.SPAN_APP_STARTUP);
-        reportFullyDrawn();
         endSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.ROOT);
         endSpan(CONST.TELEMETRY.SPAN_BOOTSPLASH.SPLASH_HIDER);
         scheduleInitialDatabaseSizeMeasurement();
+        // Wait two frames so Android commits the Fully drawn frame before post-splash components mount.
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                setSplashScreenState(CONST.BOOT_SPLASH_STATE.HIDDEN);
+            });
+        });
     }, [setSplashScreenState]);
 
     useLayoutEffect(() => {

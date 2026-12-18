@@ -4,7 +4,7 @@ import {generateReportID} from '@libs/ReportUtils';
 
 import CONST from '@src/CONST';
 
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 
 import type {FABPopoverMenuProps} from './FABPopoverMenu';
 
@@ -22,6 +22,23 @@ type CreateMenuPopoverProps = Omit<FABPopoverMenuProps, 'children' | 'shouldShow
 
 /** The create menu with every item, for any button that opens it. */
 function CreateMenuPopover(props: CreateMenuPopoverProps) {
+    const [hasOpenedOnce, setHasOpenedOnce] = useState(props.isVisible);
+
+    useEffect(() => {
+        if (!props.isVisible) {
+            return;
+        }
+        setHasOpenedOnce(true);
+    }, [props.isVisible]);
+
+    if (!hasOpenedOnce && !props.isVisible) {
+        return null;
+    }
+
+    return <CreateMenuPopoverContent {...props} />;
+}
+
+function CreateMenuPopoverContent(props: CreateMenuPopoverProps) {
     const [reportID] = useState(() => generateReportID());
     const {isBetaEnabled} = usePermissions();
 

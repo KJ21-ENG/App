@@ -32,7 +32,7 @@ import type {ComponentRef} from 'react';
 
 import {PortalHost} from '@gorhom/portal';
 import {useFocusEffect} from '@react-navigation/native';
-import {useCallback, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {View} from 'react-native';
 
 import EarlyRenewalOfferSection from './EarlyRenewalOfferSection';
@@ -76,14 +76,30 @@ function HomePage() {
     const shouldShowHomeSkeleton = useAppLoadSkeletonVisibility();
     const {splashScreenState} = useSplashScreenState();
     const isSplashHidden = splashScreenState === CONST.BOOT_SPLASH_STATE.HIDDEN;
+    const [shouldMountInsights, setShouldMountInsights] = useState(false);
     const receiptDropTargetRef = useRef<ComponentRef<typeof View>>(null);
+
+    useEffect(() => {
+        if (!isSplashHidden) {
+            return;
+        }
+        // Delay loading InsightsSection (victory-native + react-native-skia / 14.3 MB librnskia.so)
+        // slightly after splash hides so it never stalls first-tap responsiveness on Home.
+        const timer = setTimeout(() => {
+            setShouldMountInsights(true);
+        }, 450);
+        return () => clearTimeout(timer);
+    }, [isSplashHidden]);
 
     useFocusEffect(
         useCallback(() => {
             if (!isSplashHidden) {
                 return;
             }
-            openHomePage();
+            const timer = setTimeout(() => {
+                openHomePage();
+            }, 200);
+            return () => clearTimeout(timer);
         }, [isSplashHidden]),
     );
 
@@ -121,7 +137,7 @@ function HomePage() {
                     {isSplashHidden && <UpcomingTravelSection />}
                     <YourSpendSection />
                     {isSplashHidden && <RecentlyAddedSection />}
-                    {isSplashHidden && <DeferredInsightsSection />}
+                    {shouldMountInsights && <DeferredInsightsSection />}
                 </>
             )}
         </>
@@ -137,7 +153,7 @@ function HomePage() {
                 ) : (
                     <>
                         <GettingStartedSection />
-                        {isSplashHidden && <DeferredInsightsSection />}
+                        {shouldMountInsights && <DeferredInsightsSection />}
                     </>
                 )}
             </View>

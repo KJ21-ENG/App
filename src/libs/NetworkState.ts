@@ -412,11 +412,21 @@ function configureAndSubscribe() {
     });
 }
 
-// Subscribe to NetInfo once getEnvironment() resolves so the first ping uses the correct root, and defer
-// configureAndSubscribe so ApiUtils' ACTIVE_SERVER callback, the source of truth for getApiRoot(), has
-// updated its cached value first. Sampling it early bakes the wrong reachabilityUrl into NetInfo.
+let hasEnvResolved = false;
+let hasSessionResolved = false;
+
+function maybeConfigureAndSubscribe() {
+    if (!hasEnvResolved || !hasSessionResolved) {
+        return;
+    }
+    configureAndSubscribe();
+}
+
+// Subscribe to NetInfo once both getEnvironment() and initial SESSION resolve so we do not configure,
+// tear down, and re-subscribe NetInfo twice during cold startup.
 getEnvironment().then(() => {
-    queueMicrotask(configureAndSubscribe);
+    hasEnvResolved = true;
+    queueMicrotask(maybeConfigureAndSubscribe);
 });
 
 // --- Onyx subscriptions (inputs for state computation) ---
@@ -425,11 +435,13 @@ Onyx.connectWithoutView({
     key: ONYXKEYS.SESSION,
     callback: (session) => {
         const newAccountID = session?.accountID;
-        if (newAccountID === accountID) {
+        const wasInitial = !hasSessionResolved;
+        hasSessionResolved = true;
+        if (!wasInitial && newAccountID === accountID) {
             return;
         }
         accountID = newAccountID;
-        configureAndSubscribe();
+        maybeConfigureAndSubscribe();
     },
 });
 
@@ -439,7 +451,7 @@ Onyx.connectWithoutView({
     key: ONYXKEYS.ACTIVE_SERVER,
     callback: () => {
         queueMicrotask(() => {
-            if (buildReachabilityUrl() === configuredReachabilityUrl) {
+            if (!hasEnvResolved || !hasSessionResolved || buildReachabilityUrl() === configuredReachabilityUrl) {
                 return;
             }
             configureAndSubscribe();

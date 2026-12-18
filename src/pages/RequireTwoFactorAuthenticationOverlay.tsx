@@ -55,6 +55,14 @@ const is2FARequiredBecauseOfXeroSelector = (email?: string) => {
 function RequireTwoFactorAuthenticationOverlay() {
     const {isRequire2FAOverlayVisible, isTestToolsRouteFocused} = useRequire2FAOverlayVisibility();
 
+    if (!isRequire2FAOverlayVisible) {
+        return null;
+    }
+
+    return <RequireTwoFactorAuthenticationOverlayContent isTestToolsRouteFocused={isTestToolsRouteFocused} />;
+}
+
+function RequireTwoFactorAuthenticationOverlayContent({isTestToolsRouteFocused}: {isTestToolsRouteFocused: boolean}) {
     const illustrations = useMemoizedLazyIllustrations(['Encryption']);
     const styles = useThemeStyles();
     const testToolsTapResponder = useTestToolsTapResponder();
@@ -102,11 +110,8 @@ function RequireTwoFactorAuthenticationOverlay() {
     };
 
     useEffect(() => {
-        if (!isRequire2FAOverlayVisible) {
-            return;
-        }
         snapshotOnboardingResumePathIfNeeded();
-    }, [isRequire2FAOverlayVisible, snapshotOnboardingResumePathIfNeeded]);
+    }, [snapshotOnboardingResumePathIfNeeded]);
 
     const onEscapePress = () => {
         if (isEscapeInFlight) {
@@ -123,10 +128,6 @@ function RequireTwoFactorAuthenticationOverlay() {
         snapshotOnboardingResumePathIfNeeded();
         Navigation.navigate(getTwoFactorAuthRoute(ROUTES.SETTINGS_SECURITY.getRoute(true), {forceSetup: true}));
     };
-
-    if (!isRequire2FAOverlayVisible) {
-        return null;
-    }
 
     return (
         <>

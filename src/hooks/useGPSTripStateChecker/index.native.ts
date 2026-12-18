@@ -10,6 +10,7 @@ import getArrayDepth from '@libs/getArrayDepth';
 import {getGpsPoints, stopGpsTrip} from '@libs/GPSDraftDetailsUtils';
 import Navigation from '@libs/Navigation/Navigation';
 import {generateReportID} from '@libs/ReportUtils';
+import {schedulePostSplashWork} from '@libs/startupPreload';
 
 import {BACKGROUND_LOCATION_TASK_OPTIONS, BACKGROUND_LOCATION_TRACKING_TASK_NAME} from '@pages/iou/request/step/IOURequestStepDistanceGPS/const';
 import {checkAndCleanGpsNotification, startGpsTripNotification} from '@pages/iou/request/step/IOURequestStepDistanceGPS/GPSNotifications';
@@ -143,6 +144,13 @@ function useGPSTripStateChecker() {
             }
 
             setShowContinueTripModal(true);
+        }
+
+        if (isGpsDraftDetailsInOldFormat(gpsDraftDetails) || !gpsDraftDetails?.isTracking) {
+            schedulePostSplashWork(() => {
+                handleGpsTripInProgressOnAppRestart();
+            }, 1000);
+            return;
         }
 
         handleGpsTripInProgressOnAppRestart();
