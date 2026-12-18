@@ -110,3 +110,12 @@ task publishReactNativeArtifacts {
         dependsOn(reactNativeIncludedBuild.task(':packages:react-native:ReactAndroid:publishReleasePublicationToMavenRepository'))
     }
 }
+
+// The standalone QA build skips broken AGP9 lintVital on third-party modules.
+allprojects {
+    tasks.configureEach { task ->
+        if (task.name.startsWith('lintVital')) {
+            task.enabled = false
+        }
+    }
+}
