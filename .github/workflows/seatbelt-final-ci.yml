@@ -110,7 +110,9 @@ jobs:
     needs: validate
     if: ${{ !inputs.counts_only }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # It passes in 7-10 minutes; when it freezes it never ends, so stop it early. seatbelt-final-ci-retry.yml then
+    # re-runs it once on a fresh runner (owner, 2026-12-21).
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:

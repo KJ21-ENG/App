@@ -1,0 +1,45 @@
+# Re-runs the failed jobs of a Seatbelt final CI run once, on GitHub's side, when its TypeScript Checks job hit its
+# time limit. The type check sometimes freezes; on a fresh runner it passes (owner, 2026-12-21: it cost about an hour
+# that day, because the agent's CI wait had already ended). Installed in KJ21-ENG/App at
+# .github/workflows/seatbelt-final-ci-retry.yml; workflow_run only fires from the default branch.
+# ci-watch.mjs also re-runs once; it treats attempt 2 as the one re-run, so a run is never re-run twice.
+name: Seatbelt final CI retry
+
+on:
+  workflow_run:
+    workflows: [Seatbelt final CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: ${{ github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run failed jobs once if the type check hit its time limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          state="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '"\(.run_attempt) \(.status)"')"
+          if [ "$state" != "1 completed" ]; then
+            echo "Run $RUN_ID is at '$state': already re-run, nothing to do."
+            exit 0
+          fi
+          job="$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "TypeScript Checks" and .conclusion == "cancelled") | .id')"
+          if [ -z "$job" ]; then
+            echo "TypeScript Checks was not cancelled: nothing to do."
+            exit 0
+          fi
+          if ! gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -qi 'exceeded the maximum execution time'; then
+            echo "TypeScript Checks was cancelled by hand, not by its time limit: nothing to do."
+            exit 0
+          fi
+          gh api --method POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+          echo "Re-ran the failed jobs of run $RUN_ID."
