@@ -38,7 +38,7 @@ switch (process.env.ENV) {
         envFile = '.env.adhoc';
         break;
     default:
-        envFile = '.env';
+        envFile = '.env.adhoc';
 }
 
 export default defineConfig(async ({command}) => {
