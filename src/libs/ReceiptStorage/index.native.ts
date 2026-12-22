@@ -1,11 +1,21 @@
+import DateUtils from '@libs/DateUtils';
 import {checkFileExistsWithReason} from '@libs/fileDownload/checkFileExists';
 import {cleanFileName, isLocalFile} from '@libs/fileDownload/FileUtils';
 import fileURIToPath from '@libs/fileURIToPath';
 import getReceiptsUploadFolderPath from '@libs/getReceiptsUploadFolderPath';
 import Log from '@libs/Log';
 import {rand64} from '@libs/NumberUtils';
+import {isRecord} from '@libs/ObjectUtils';
+
+import {getAllIncludingOngoing} from '@userActions/PersistedRequests';
+
+import ONYXKEYS from '@src/ONYXKEYS';
+import type {Transaction} from '@src/types/onyx';
+
+import type {OnyxCollection, OnyxEntry} from 'react-native-onyx';
 
 import RNFS from 'react-native-fs';
+import Onyx from 'react-native-onyx';
 
 import type ReceiptStorage from './types';
 
@@ -17,6 +27,12 @@ import {claimForRead} from './receiptUpgrades';
 // directory the device no longer has, even though iOS carried the file itself across.
 
 const SWEEP_IDLE_TIMEOUT_MS = 10000;
+const LOCAL_SOURCE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+let hasLoadedApp = false;
+let allTransactions: OnyxCollection<Transaction> | null = null;
+let allTransactionDrafts: OnyxCollection<Transaction> | null = null;
+let pendingPruneDir: string | undefined;
 
 // Specific enough that no adopted file carries them: `adopt` keeps the picked file's extension, so a plain
 // `.backup` attachment would otherwise look like a swap leftover to the sweep.
@@ -266,7 +282,153 @@ const retain: ReceiptStorage['retain'] = () => {};
 
 const holdWhileShown: ReceiptStorage['holdWhileShown'] = () => undefined;
 
-const markUploaded: ReceiptStorage['markUploaded'] = () => {};
+const getLocalDurableName = (value: unknown) => (typeof value === 'string' && isLocalFile(value) ? toDurableName(value) : undefined);
+
+function visitTransactionSources(transaction: OnyxEntry<Transaction>, visit: (value: unknown) => void) {
+    visit(transaction?.receipt?.localSource);
+    visit(transaction?.receipt?.source);
+    for (const page of transaction?.receipt?.pages ?? []) {
+        visit(page.source);
+    }
+    for (const error of Object.values(transaction?.errors ?? {})) {
+        if (isRecord(error)) {
+            visit(error.source);
+        }
+    }
+}
+
+function visitAllSources(visit: (value: unknown) => void) {
+    for (const request of getAllIncludingOngoing()) {
+        for (const value of Object.values(request.data ?? {})) {
+            visit(value);
+            if (isRecord(value)) {
+                visit(value.uri);
+                visit(value.source);
+                visit(value.localSource);
+            }
+        }
+    }
+    for (const draft of Object.values(allTransactionDrafts ?? {})) {
+        visitTransactionSources(draft, visit);
+    }
+    for (const transaction of Object.values(allTransactions ?? {})) {
+        visitTransactionSources(transaction, visit);
+    }
+}
+
+function buildReferenceCounts(): Map<string, number> {
+    const counts = new Map<string, number>();
+    visitAllSources((value) => {
+        const name = getLocalDurableName(value);
+        if (name) {
+            counts.set(name, (counts.get(name) ?? 0) + 1);
+        }
+    });
+    return counts;
+}
+
+function isReferencedAnywhere(durableName: string): boolean {
+    let found = false;
+    visitAllSources((value) => {
+        if (!found && getLocalDurableName(value) === durableName) {
+            found = true;
+        }
+    });
+    return found;
+}
+
+async function pruneExpiredLocalSources(dir: string) {
+    if (!hasLoadedApp || !allTransactions || !allTransactionDrafts) {
+        pendingPruneDir = dir;
+        return;
+    }
+    pendingPruneDir = undefined;
+    const cutoff = DateUtils.getDBTime(Date.now() - LOCAL_SOURCE_RETENTION_MS);
+    const candidates: Array<{transactionKey: string; durableName: string; target: string}> = [];
+    for (const [transactionKey, transaction] of Object.entries(allTransactions)) {
+        const durableName = getLocalDurableName(transaction?.receipt?.localSource);
+        const remoteSource = transaction?.receipt?.source;
+        const inserted = transaction?.inserted;
+        if (!durableName || typeof remoteSource !== 'string' || !remoteSource || isLocalFile(remoteSource) || Object.keys(transaction?.errors ?? {}).length > 0) {
+            continue;
+        }
+        const target = `${dir}/${durableName}`;
+        if (!inserted || inserted >= cutoff || swapsInFlight.has(target)) {
+            continue;
+        }
+        candidates.push({transactionKey, durableName, target});
+    }
+    if (candidates.length === 0) {
+        return;
+    }
+    const counts = buildReferenceCounts();
+    const updates: Record<string, {receipt: {localSource: null}}> = {};
+    const filesToDiscard = new Set<string>();
+    for (const {transactionKey, durableName, target} of candidates) {
+        if (counts.get(durableName) !== 1) {
+            continue;
+        }
+        updates[transactionKey] = {receipt: {localSource: null}};
+        filesToDiscard.add(target);
+    }
+    if (Object.keys(updates).length === 0) {
+        return;
+    }
+    // eslint-disable-next-line rulesdir/prefer-actions-set-data
+    await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, updates);
+    await Promise.all([...filesToDiscard].map((path) => discardLeftover(path)));
+}
+
+function maybeRunDeferredPrune() {
+    if (!pendingPruneDir || !hasLoadedApp || !allTransactions || !allTransactionDrafts) {
+        return;
+    }
+    const dir = pendingPruneDir;
+    pendingPruneDir = undefined;
+    requestIdleCallback(
+        () => {
+            pruneExpiredLocalSources(dir).catch((error: unknown) => {
+                Log.warn('[ReceiptStorage] could not prune expired receipt copies at startup', {error: error instanceof Error ? error.message : String(error)});
+            });
+        },
+        {timeout: SWEEP_IDLE_TIMEOUT_MS},
+    );
+}
+
+Onyx.connectWithoutView({
+    key: ONYXKEYS.HAS_LOADED_APP,
+    callback: (value) => {
+        hasLoadedApp = value === true;
+        if (!hasLoadedApp) {
+            pendingPruneDir = undefined;
+            return;
+        }
+        maybeRunDeferredPrune();
+    },
+});
+Onyx.connectWithoutView({
+    key: ONYXKEYS.COLLECTION.TRANSACTION,
+    callback: (value) => {
+        allTransactions = value ?? {};
+        maybeRunDeferredPrune();
+    },
+});
+Onyx.connectWithoutView({
+    key: ONYXKEYS.COLLECTION.TRANSACTION_DRAFT,
+    callback: (value) => {
+        allTransactionDrafts = value ?? {};
+        maybeRunDeferredPrune();
+    },
+});
+
+const markUploaded: ReceiptStorage['markUploaded'] = (source) => {
+    const durableName = toDurableName(source);
+    const dir = getReceiptsUploadFolderPath();
+    if (!durableName || !dir || !hasLoadedApp || !allTransactions || !allTransactionDrafts || swapsInFlight.has(`${dir}/${durableName}`) || isReferencedAnywhere(durableName)) {
+        return;
+    }
+    discardLeftover(`${dir}/${durableName}`);
+};
 
 const resolve: ReceiptStorage['resolve'] = (source) => {
     if (typeof source !== 'string') {
@@ -349,6 +511,7 @@ const sweepLeftovers: ReceiptStorage['sweepLeftovers'] = async () => {
             requestIdleCallback(() => onIdle(), {timeout: SWEEP_IDLE_TIMEOUT_MS});
         });
         await whenLeftoversSwept(dir);
+        await pruneExpiredLocalSources(dir);
     } catch (error) {
         Log.warn('[ReceiptStorage] could not sweep leftover receipt copies at startup', {error: error instanceof Error ? error.message : String(error)});
     }

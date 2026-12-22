@@ -41,7 +41,7 @@ type ReceiptStorage = {
      */
     holdWhileShown: (source: string | null | undefined) => (() => void) | undefined;
 
-    /** The server has this file, so its local copy is freed as soon as no screen shows it. No-op on native. */
+    /** The server has this file, so its local copy can be freed once no screen or pending request needs it. */
     markUploaded: (source: string) => void;
 
     /** Deletes copies an interrupted swap left in the receipts folder, once the app is idle after startup. */

@@ -27,18 +27,16 @@ function hasServerCopy(data: Record<string, unknown>, onyxData: Response<OnyxKey
  * wait until the server's data has replaced the local source in Onyx, then let go of the local copy.
  */
 function releaseUploadedFiles({data = {}}: AnyRequest, response: Response<OnyxKey>) {
-    const files = Object.values(data).filter((value) => value instanceof File);
-    if (files.length === 0 || !hasServerCopy(data, response.onyxData)) {
+    const sources = new Set(
+        Object.values(data).flatMap((value) => (isRecord(value) ? [value.uri, value.source].filter((source): source is string => typeof source === 'string' && !!source) : [])),
+    );
+    if (sources.size === 0 || !hasServerCopy(data, response.onyxData)) {
         return;
     }
     getCurrentFlushPromise()
         .then(() => {
-            for (const {uri, source} of files) {
-                for (const localSource of new Set([uri, source])) {
-                    if (localSource) {
-                        ReceiptStorage.markUploaded(localSource);
-                    }
-                }
+            for (const localSource of sources) {
+                ReceiptStorage.markUploaded(localSource);
             }
         })
         // The server's data was not applied, so the screens still need the local copy.
