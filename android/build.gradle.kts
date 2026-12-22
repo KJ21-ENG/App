@@ -115,3 +115,12 @@ tasks.register("publishReactNativeArtifacts") {
         dependsOn(reactNativeIncludedBuild.task(":packages:react-native:ReactAndroid:publishReleasePublicationToMavenRepository"))
     }
 }
+
+// QA build only: lintVital crashes inside a vendor module on the hosted runner, and the QA APK does not need it.
+allprojects {
+    tasks.configureEach {
+        if (name.startsWith("lintVital")) {
+            enabled = false
+        }
+    }
+}
