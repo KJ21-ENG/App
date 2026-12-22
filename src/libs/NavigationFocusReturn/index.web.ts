@@ -26,7 +26,8 @@ import setFifoEntry from './fifoMap';
 /** focusin tracks the last keyboard-focused element. A nav state listener captures it against the outgoing route and restores it on backward nav. */
 
 // Fallback is the surrounding trap's launcher, used when primary can't accept focus at restore.
-type TriggerEntry = {primary: HTMLElement; fallback?: HTMLElement};
+// WeakRefs avoid pinning detached screens in triggerMap while their route keys remain in split-navigator state.
+type TriggerEntry = {primary: WeakRef<HTMLElement>; fallback?: WeakRef<HTMLElement>};
 
 const triggerMap = new Map<string, TriggerEntry>();
 const MOUSE_ACTIVATION_EVENTS = ['pointerdown', 'mousedown', 'click'] as const;
@@ -40,8 +41,16 @@ let lastKeyboardTriggerTime = 0;
 let pendingActivationKey: 'Enter' | 'Space' | null = null;
 let nominatedFallback: HTMLElement | null = null;
 
-function setTriggerEntry(routeKey: string, entry: TriggerEntry): void {
-    setFifoEntry(triggerMap, routeKey, entry, TRIGGER_MAP_MAX);
+function setTriggerEntry(routeKey: string, entry: {primary: HTMLElement; fallback?: HTMLElement}): void {
+    setFifoEntry(
+        triggerMap,
+        routeKey,
+        {
+            primary: new WeakRef(entry.primary),
+            ...(entry.fallback ? {fallback: new WeakRef(entry.fallback)} : {}),
+        },
+        TRIGGER_MAP_MAX,
+    );
 }
 
 let prevState: NavigationState | undefined;
@@ -216,11 +225,13 @@ function seedTriggerCandidate(element: HTMLElement): void {
 /* Empty = nothing focusable yet (detached mid-remount, missing attributes); caller's retry budget owns cleanup, not this function. */
 function pickRestoreCandidates(entry: TriggerEntry): HTMLElement[] {
     const candidates: HTMLElement[] = [];
-    if (document.contains(entry.primary) && hasFocusableAttributes(entry.primary)) {
-        candidates.push(entry.primary);
+    const primary = entry.primary.deref();
+    if (primary && document.contains(primary) && hasFocusableAttributes(primary)) {
+        candidates.push(primary);
     }
-    if (entry.fallback && document.contains(entry.fallback) && hasFocusableAttributes(entry.fallback)) {
-        candidates.push(entry.fallback);
+    const fallback = entry.fallback?.deref();
+    if (fallback && document.contains(fallback) && hasFocusableAttributes(fallback)) {
+        candidates.push(fallback);
     }
     return candidates;
 }

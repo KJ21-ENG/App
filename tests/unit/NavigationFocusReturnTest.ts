@@ -3153,3 +3153,106 @@ describe('nominateTriggerFallback', () => {
         expect(rowSpy).not.toHaveBeenCalled();
     });
 });
+
+describe('weak trigger references', () => {
+    beforeEach(() => {
+        simulateTab();
+    });
+
+    function withStubWeakRef(fn: (controls: {collectedTargets: Set<object>; wrappedTargets: object[]}) => void) {
+        const originalWeakRef = globalThis.WeakRef;
+        const collectedTargets = new Set<object>();
+        const wrappedTargets: object[] = [];
+
+        class StubWeakRef<T extends object> {
+            target: T;
+
+            constructor(target: T) {
+                this.target = target;
+                wrappedTargets.push(target);
+            }
+
+            deref(): T | undefined {
+                return collectedTargets.has(this.target) ? undefined : this.target;
+            }
+        }
+
+        Object.defineProperty(globalThis, 'WeakRef', {value: StubWeakRef, configurable: true, writable: true});
+        try {
+            fn({collectedTargets, wrappedTargets});
+        } finally {
+            Object.defineProperty(globalThis, 'WeakRef', {value: originalWeakRef, configurable: true, writable: true});
+        }
+    }
+
+    it('should still restore focus to a trigger that remains in the DOM', () => {
+        const trigger = appendButton();
+        trigger.focus();
+        setLastInteractiveElementForTests(trigger);
+
+        captureTriggerForRoute('route-live');
+        trigger.blur();
+
+        expect(restoreTriggerForRoute('route-live')).toBe(true);
+        expect(document.activeElement).toBe(trigger);
+    });
+
+    it('should restore nothing without throwing when a collected trigger is gone', () => {
+        withStubWeakRef(({collectedTargets}) => {
+            const trigger = appendButton();
+            const fallback = appendButton();
+            nominateTriggerFallback(fallback);
+            trigger.focus();
+            setLastInteractiveElementForTests(trigger);
+
+            captureTriggerForRoute('route-gone');
+            collectedTargets.add(trigger);
+            collectedTargets.add(fallback);
+            trigger.remove();
+            fallback.remove();
+
+            expect(() => restoreTriggerForRoute('route-gone')).not.toThrow();
+            expect(restoreTriggerForRoute('route-gone')).toBe(false);
+            expect(document.activeElement).toBe(document.body);
+        });
+    });
+
+    it('should fall back when only the primary trigger has been collected', () => {
+        withStubWeakRef(({collectedTargets}) => {
+            const trigger = appendButton();
+            const fallback = appendButton();
+            nominateTriggerFallback(fallback);
+            trigger.focus();
+            setLastInteractiveElementForTests(trigger);
+
+            captureTriggerForRoute('route-fallback');
+            collectedTargets.add(trigger);
+            trigger.remove();
+
+            expect(restoreTriggerForRoute('route-fallback')).toBe(true);
+            expect(document.activeElement).toBe(fallback);
+        });
+    });
+
+    it('should not retain a strong reference to captured triggers in triggerMap', () => {
+        // Jest cannot force garbage collection deterministically, so StubWeakRef stands in for WeakRef collection.
+        withStubWeakRef(({collectedTargets, wrappedTargets}) => {
+            const trigger = appendButton();
+            const fallback = appendButton();
+            nominateTriggerFallback(fallback);
+            trigger.focus();
+            setLastInteractiveElementForTests(trigger);
+
+            captureTriggerForRoute('route-weak');
+            // Mark both as collected while still attached to document.body: a strong reference would still restore focus.
+            collectedTargets.add(trigger);
+            collectedTargets.add(fallback);
+            trigger.blur();
+
+            expect(wrappedTargets).toContain(trigger);
+            expect(wrappedTargets).toContain(fallback);
+            expect(restoreTriggerForRoute('route-weak')).toBe(false);
+            expect(document.activeElement).toBe(document.body);
+        });
+    });
+});
