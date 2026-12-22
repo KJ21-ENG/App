@@ -1,0 +1,21 @@
+diff --git a/node_modules/react-native-reanimated/Common/cpp/reanimated/NativeModules/ReanimatedModuleProxy.cpp b/node_modules/react-native-reanimated/Common/cpp/reanimated/NativeModules/ReanimatedModuleProxy.cpp
+index 8089673..03f0517 100644
+--- a/node_modules/react-native-reanimated/Common/cpp/reanimated/NativeModules/ReanimatedModuleProxy.cpp
++++ b/node_modules/react-native-reanimated/Common/cpp/reanimated/NativeModules/ReanimatedModuleProxy.cpp
+@@ -1700,7 +1700,15 @@ jsi::Object ReanimatedModuleProxy::toOptimizedObject(jsi::Runtime &rt) {
+ 
+   addMethod<1>(
+       rt, obj, "createDetachedShadowNodeWrapper", [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value(&args)[1]) {
+-        return Bridging<std::shared_ptr<const ShadowNode>>::toJs(rt, shadowNodeFromValue(rt, at<0>(args)));
++        // The UI runtime only uses this node to identify the view (its family and tag). A copy without children keeps the
++        // subtree of an unmounted view from staying in memory until the UI runtime collects garbage.
++        // `ShadowNode::clone` is not used because it drops `runtimeShadowNodeReference` for a view that has native props,
++        // and React's own wrapper would then point to the copy.
++        const auto shadowNode = shadowNodeFromValue(rt, at<0>(args));
++        const std::shared_ptr<const ShadowNode> childlessNode = shadowNode->getComponentDescriptor().cloneShadowNode(
++            *shadowNode,
++            {.children = ShadowNode::emptySharedShadowNodeSharedList(), .runtimeShadowNodeReference = false});
++        return Bridging<std::shared_ptr<const ShadowNode>>::toJs(rt, childlessNode);
+       });
+ 
+   addMethod<1>(
