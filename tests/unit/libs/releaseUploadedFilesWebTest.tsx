@@ -24,6 +24,7 @@ import type {ImageProps} from 'react-native';
 import type {OnyxKey} from 'react-native-onyx';
 
 import React from 'react';
+import {View} from 'react-native';
 import Onyx from 'react-native-onyx';
 
 import getOnyxValue from '../../utils/getOnyxValue';
@@ -459,7 +460,7 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             const receiptURIs = getThumbnailAndImageURIs(transaction);
 
             const view = render(
-                <>
+                <View>
                     <ReportActionItemImage
                         key="first"
                         {...receiptURIs}
@@ -467,14 +468,14 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
                         shouldUseThumbnailImage
                     />
                     {false}
-                </>,
+                </View>,
             );
             ReceiptStorage.markUploaded(blobUrl);
             expect(revokeObjectURLSpy).not.toHaveBeenCalled();
 
             // Mount a second image after markUploaded while the first is still mounted.
             view.rerender(
-                <>
+                <View>
                     <ReportActionItemImage
                         key="first"
                         {...receiptURIs}
@@ -487,14 +488,14 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
                         transaction={transaction}
                         shouldUseThumbnailImage
                     />
-                </>,
+                </View>,
             );
             expect(screen.getAllByTestId('receipt-image')).toHaveLength(2);
             expect(screen.getAllByTestId('receipt-image').at(1)).toHaveProp('source', {uri: blobUrl});
 
             // Unmount only the first image; the second mounted after markUploaded must stay alive.
             view.rerender(
-                <>
+                <View>
                     {false}
                     <ReportActionItemImage
                         key="second"
@@ -502,7 +503,7 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
                         transaction={transaction}
                         shouldUseThumbnailImage
                     />
-                </>,
+                </View>,
             );
             expect(revokeObjectURLSpy).not.toHaveBeenCalled();
             expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
