@@ -20,7 +20,7 @@ react {
     // Force `--minify true` for Repack. The RN gradle task hardcodes minifyEnabled=false when Hermes
     // is on, an assumption from the Metro era. Under Repack the SWC minifier does real dead-code
     // elimination and tree-shaking, and commander applies the last value passed.
-    extraPackagerArgs = listOf("--minify", "true")
+    extraPackagerArgs = listOf("--minify", "false") // QA build only, as in the measured build
 
     autolinkLibrariesWithApp()
     // Added by install-expo-modules
@@ -74,7 +74,7 @@ android {
         minSdk = rootProject.extra["minSdkVersion"] as Int
         targetSdk = rootProject.extra["targetSdkVersion"] as Int
         multiDexEnabled = rootProject.extra["multiDexEnabled"] as Boolean
-        versionCode = 1009056605
+        versionCode = 1009055802 // QA build only: below the phone's resting app so it can be restored in place
         versionName = "9.5.66-5"
     }
 
