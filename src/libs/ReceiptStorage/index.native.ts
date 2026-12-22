@@ -10,7 +10,7 @@ import {isRecord} from '@libs/ObjectUtils';
 import {getAllIncludingOngoing} from '@userActions/PersistedRequests';
 
 import ONYXKEYS from '@src/ONYXKEYS';
-import type {Transaction} from '@src/types/onyx';
+import type {MergeTransaction, Transaction} from '@src/types/onyx';
 
 import type {OnyxCollection, OnyxEntry} from 'react-native-onyx';
 
@@ -32,6 +32,8 @@ const LOCAL_SOURCE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 let hasLoadedApp = false;
 let allTransactions: OnyxCollection<Transaction> | null = null;
 let allTransactionDrafts: OnyxCollection<Transaction> | null = null;
+let allSplitTransactionDrafts: OnyxCollection<Transaction> | null = null;
+let allMergeTransactions: OnyxCollection<MergeTransaction> | null = null;
 let pendingPruneDir: string | undefined;
 
 // Specific enough that no adopted file carries them: `adopt` keeps the picked file's extension, so a plain
@@ -311,6 +313,16 @@ function visitAllSources(visit: (value: unknown) => void) {
     for (const draft of Object.values(allTransactionDrafts ?? {})) {
         visitTransactionSources(draft, visit);
     }
+    for (const splitDraft of Object.values(allSplitTransactionDrafts ?? {})) {
+        visitTransactionSources(splitDraft, visit);
+    }
+    for (const mergeTransaction of Object.values(allMergeTransactions ?? {})) {
+        visit(mergeTransaction?.receipt?.localSource);
+        visit(mergeTransaction?.receipt?.source);
+        for (const eligibleTransaction of mergeTransaction?.eligibleTransactions ?? []) {
+            visitTransactionSources(eligibleTransaction, visit);
+        }
+    }
     for (const transaction of Object.values(allTransactions ?? {})) {
         visitTransactionSources(transaction, visit);
     }
@@ -339,7 +351,7 @@ function isReferencedAnywhere(durableName: string): boolean {
 }
 
 async function pruneExpiredLocalSources(dir: string) {
-    if (!hasLoadedApp || !allTransactions || !allTransactionDrafts) {
+    if (!hasLoadedApp || !allTransactions || !allTransactionDrafts || !allSplitTransactionDrafts || !allMergeTransactions) {
         pendingPruneDir = dir;
         return;
     }
@@ -381,7 +393,7 @@ async function pruneExpiredLocalSources(dir: string) {
 }
 
 function maybeRunDeferredPrune() {
-    if (!pendingPruneDir || !hasLoadedApp || !allTransactions || !allTransactionDrafts) {
+    if (!pendingPruneDir || !hasLoadedApp || !allTransactions || !allTransactionDrafts || !allSplitTransactionDrafts || !allMergeTransactions) {
         return;
     }
     const dir = pendingPruneDir;
@@ -421,11 +433,35 @@ Onyx.connectWithoutView({
         maybeRunDeferredPrune();
     },
 });
+Onyx.connectWithoutView({
+    key: ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT,
+    callback: (value) => {
+        allSplitTransactionDrafts = value ?? {};
+        maybeRunDeferredPrune();
+    },
+});
+Onyx.connectWithoutView({
+    key: ONYXKEYS.COLLECTION.MERGE_TRANSACTION,
+    callback: (value) => {
+        allMergeTransactions = value ?? {};
+        maybeRunDeferredPrune();
+    },
+});
 
 const markUploaded: ReceiptStorage['markUploaded'] = (source) => {
     const durableName = toDurableName(source);
     const dir = getReceiptsUploadFolderPath();
-    if (!durableName || !dir || !hasLoadedApp || !allTransactions || !allTransactionDrafts || swapsInFlight.has(`${dir}/${durableName}`) || isReferencedAnywhere(durableName)) {
+    if (
+        !durableName ||
+        !dir ||
+        !hasLoadedApp ||
+        !allTransactions ||
+        !allTransactionDrafts ||
+        !allSplitTransactionDrafts ||
+        !allMergeTransactions ||
+        swapsInFlight.has(`${dir}/${durableName}`) ||
+        isReferencedAnywhere(durableName)
+    ) {
         return;
     }
     discardLeftover(`${dir}/${durableName}`);

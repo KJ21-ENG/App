@@ -406,6 +406,132 @@ describe('ReceiptStorage native ownership cleanup', () => {
             expect(markUploadedSpy).toHaveBeenCalledWith(currentUri);
             expect(mockUnlink).not.toHaveBeenCalled();
         });
+
+        it('keeps the file on disk while mergeTransaction.receipt names it (same path and cross-UUID)', async () => {
+            const sameUri = uriFor('merge_receipt_same.jpg');
+            const currentMovedUri = uriFor('merge_receipt_moved.jpg');
+            const oldMovedUri = oldUuidUriFor('merge_receipt_moved.jpg');
+            const sameSourceID = 'txMergeNativeSame';
+            const movedSourceID = 'txMergeNativeMoved';
+            const sameSourceKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${sameSourceID}`;
+            const movedSourceKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${movedSourceID}`;
+            const sameMergeKey: `${typeof ONYXKEYS.COLLECTION.MERGE_TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.MERGE_TRANSACTION}targetSame`;
+            const movedMergeKey: `${typeof ONYXKEYS.COLLECTION.MERGE_TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.MERGE_TRANSACTION}targetMoved`;
+
+            await Onyx.set(sameSourceKey, makeTransaction(sameSourceID, {receipt: {source: sameUri, localSource: null, filename: 'a.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN}}));
+            await Onyx.set(movedSourceKey, makeTransaction(movedSourceID, {receipt: {source: currentMovedUri, localSource: null, filename: 'b.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN}}));
+            await Onyx.merge(sameMergeKey, {
+                targetTransactionID: 'targetSame',
+                sourceTransactionID: sameSourceID,
+                receipt: {source: sameUri, localSource: null, filename: 'a.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+            });
+            await Onyx.merge(movedMergeKey, {
+                targetTransactionID: 'targetMoved',
+                sourceTransactionID: movedSourceID,
+                receipt: {source: oldMovedUri, localSource: null, filename: 'b.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+            });
+            await waitForBatchedUpdates();
+
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async (request) => {
+                const txID = String(request.data?.transactionID ?? '');
+                const response: Response<OnyxKey> = {
+                    jsonCode: CONST.JSON_CODE.SUCCESS,
+                    onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.TRANSACTION}${txID}`, value: {receipt: {source: REMOTE_URL, filename: 'r.jpg'}}}],
+                };
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            await SequentialQueue.push({command: WRITE_COMMANDS.REQUEST_MONEY, data: {transactionID: sameSourceID, receipt: {uri: sameUri, name: 'a.jpg', type: 'image/jpeg'}}});
+            await SequentialQueue.push({command: WRITE_COMMANDS.REQUEST_MONEY, data: {transactionID: movedSourceID, receipt: {uri: currentMovedUri, name: 'b.jpg', type: 'image/jpeg'}}});
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(markUploadedSpy).not.toHaveBeenCalledWith(sameUri);
+            expect(markUploadedSpy).toHaveBeenCalledWith(currentMovedUri);
+            expect(mockUnlink).not.toHaveBeenCalled();
+        });
+
+        it('keeps the file on disk while mergeTransaction.eligibleTransactions names it (same path and cross-UUID)', async () => {
+            const sameUri = uriFor('merge_list_same.jpg');
+            const currentMovedUri = uriFor('merge_list_moved.jpg');
+            const oldMovedUri = oldUuidUriFor('merge_list_moved.jpg');
+            const sameSourceID = 'txMergeListSame';
+            const movedSourceID = 'txMergeListMoved';
+            const sameSourceKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${sameSourceID}`;
+            const movedSourceKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${movedSourceID}`;
+            const mergeKey: `${typeof ONYXKEYS.COLLECTION.MERGE_TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.MERGE_TRANSACTION}targetList`;
+
+            const sameCandidate = makeTransaction(sameSourceID, {receipt: {source: sameUri, localSource: null, filename: 'a.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN}});
+            const movedCandidate = makeTransaction(movedSourceID, {receipt: {source: oldMovedUri, localSource: null, filename: 'b.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN}});
+            await Onyx.set(sameSourceKey, sameCandidate);
+            await Onyx.set(movedSourceKey, makeTransaction(movedSourceID, {receipt: {source: currentMovedUri, localSource: null, filename: 'b.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN}}));
+            await Onyx.merge(mergeKey, {
+                targetTransactionID: 'targetList',
+                eligibleTransactions: [sameCandidate, movedCandidate],
+            });
+            await waitForBatchedUpdates();
+
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async (request) => {
+                const txID = String(request.data?.transactionID ?? '');
+                const response: Response<OnyxKey> = {
+                    jsonCode: CONST.JSON_CODE.SUCCESS,
+                    onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.TRANSACTION}${txID}`, value: {receipt: {source: REMOTE_URL, filename: 'r.jpg'}}}],
+                };
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            await SequentialQueue.push({command: WRITE_COMMANDS.REQUEST_MONEY, data: {transactionID: sameSourceID, receipt: {uri: sameUri, name: 'a.jpg', type: 'image/jpeg'}}});
+            await SequentialQueue.push({command: WRITE_COMMANDS.REQUEST_MONEY, data: {transactionID: movedSourceID, receipt: {uri: currentMovedUri, name: 'b.jpg', type: 'image/jpeg'}}});
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(markUploadedSpy).not.toHaveBeenCalledWith(sameUri);
+            expect(markUploadedSpy).toHaveBeenCalledWith(currentMovedUri);
+            expect(mockUnlink).not.toHaveBeenCalled();
+        });
+
+        it('keeps the file on disk while splitTransactionDraft names it (same path and cross-UUID)', async () => {
+            const sameUri = uriFor('split_draft_same.jpg');
+            const currentMovedUri = uriFor('split_draft_moved.jpg');
+            const oldMovedUri = oldUuidUriFor('split_draft_moved.jpg');
+            const sameID = 'txSplitNativeSame';
+            const movedID = 'txSplitNativeMoved';
+            const sameKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${sameID}`;
+            const movedKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${movedID}`;
+            const sameSplitKey: `${typeof ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT}${string}` = `${ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT}${sameID}`;
+            const movedSplitKey: `${typeof ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT}${string}` = `${ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT}${movedID}`;
+
+            const sameSplitTx = makeTransaction(sameID, {receipt: {source: sameUri, filename: 'a.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY}});
+            await Onyx.set(sameKey, sameSplitTx);
+            await Onyx.set(sameSplitKey, sameSplitTx);
+            await Onyx.set(movedKey, makeTransaction(movedID, {receipt: {source: currentMovedUri, filename: 'b.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY}}));
+            await Onyx.set(movedSplitKey, makeTransaction(movedID, {receipt: {source: oldMovedUri, filename: 'b.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY}}));
+            await waitForBatchedUpdates();
+
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async (request) => {
+                const txID = String(request.data?.transactionID ?? '');
+                const response: Response<OnyxKey> = {
+                    jsonCode: CONST.JSON_CODE.SUCCESS,
+                    onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.TRANSACTION}${txID}`, value: {receipt: {source: REMOTE_URL, filename: 'r.jpg'}}}],
+                };
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            await SequentialQueue.push({command: WRITE_COMMANDS.START_SPLIT_BILL, data: {transactionID: sameID, receipt: {uri: sameUri, name: 'a.jpg', type: 'image/jpeg'}}});
+            await SequentialQueue.push({command: WRITE_COMMANDS.START_SPLIT_BILL, data: {transactionID: movedID, receipt: {uri: currentMovedUri, name: 'b.jpg', type: 'image/jpeg'}}});
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(markUploadedSpy).not.toHaveBeenCalledWith(sameUri);
+            expect(markUploadedSpy).toHaveBeenCalledWith(currentMovedUri);
+            expect(mockUnlink).not.toHaveBeenCalled();
+        });
     });
 
     describe('markUploaded', () => {
