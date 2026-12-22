@@ -593,7 +593,7 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             ReceiptStorage.retain(firstBlobUrl);
 
             const transactionID = 'txReplaceRollback';
-            const transactionKey = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
+            const transactionKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
             await Onyx.set(
                 transactionKey,
                 buildTransaction(transactionID, {
@@ -657,8 +657,8 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             ReceiptStorage.retain(blobUrl);
 
             const transactionID = 'txTrackedDraft';
-            const transactionKey = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
-            const draftKey = `${ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}${transactionID}`;
+            const transactionKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
+            const draftKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}${transactionID}`;
             const trackedTransaction = buildTransaction(transactionID, {
                 receipt: {source: blobUrl, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
             });
