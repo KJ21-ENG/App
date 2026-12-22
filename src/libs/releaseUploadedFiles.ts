@@ -1,5 +1,5 @@
 import ONYXKEYS from '@src/ONYXKEYS';
-import type {MergeTransaction, Transaction} from '@src/types/onyx';
+import type {MergeTransaction, SearchResults, Transaction} from '@src/types/onyx';
 import type {AnyRequest} from '@src/types/onyx/Request';
 import type Response from '@src/types/onyx/Response';
 
@@ -11,45 +11,38 @@ import {getCurrentFlushPromise} from './actions/QueuedOnyxUpdates';
 import {isRecord} from './ObjectUtils';
 import ReceiptStorage from './ReceiptStorage';
 
-let transactions: OnyxCollection<Transaction>;
-let transactionDrafts: OnyxCollection<Transaction>;
-let splitTransactionDrafts: OnyxCollection<Transaction>;
+const transactionCollections: Record<string, OnyxCollection<Transaction>> = {};
 let mergeTransactions: OnyxCollection<MergeTransaction>;
+let snapshots: OnyxCollection<SearchResults>;
 
-// We use `connectWithoutView` because these are read only after an upload, never by a screen.
-Onyx.connectWithoutView({
-    key: ONYXKEYS.COLLECTION.TRANSACTION,
-    callback: (value) => (transactions = value),
-});
-Onyx.connectWithoutView({
-    key: ONYXKEYS.COLLECTION.TRANSACTION_DRAFT,
-    callback: (value) => (transactionDrafts = value),
-});
-Onyx.connectWithoutView({
-    key: ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT,
-    callback: (value) => (splitTransactionDrafts = value),
-});
-Onyx.connectWithoutView({
-    key: ONYXKEYS.COLLECTION.MERGE_TRANSACTION,
-    callback: (value) => (mergeTransactions = value),
-});
+// We use `connectWithoutView` because these are read only after an upload finishes, never during render.
+Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.TRANSACTION, callback: (value) => (transactionCollections.transactions = value)});
+Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.TRANSACTION_DRAFT, callback: (value) => (transactionCollections.drafts = value)});
+Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT, callback: (value) => (transactionCollections.splits = value)});
+Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.MERGE_TRANSACTION, callback: (value) => (mergeTransactions = value)});
+Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.SNAPSHOT, callback: (value) => (snapshots = value)});
 
-/**
- * Whether an expense, draft, split draft, or merge draft still has only this local copy. Happens when a tracked expense
- * is submitted before its upload is done, when an in-flight split or merge copies the receipt, or when the server refuses
- * a new receipt and puts the first one back.
- */
-function isOnlyCopy(localSource: string): boolean {
-    if ([transactions, transactionDrafts, splitTransactionDrafts].some((collection) => Object.values(collection ?? {}).some((transaction) => transaction?.receipt?.source === localSource))) {
-        return true;
-    }
-    return Object.values(mergeTransactions ?? {}).some(
-        (mergeTransaction) =>
-            mergeTransaction?.receipt?.source === localSource || mergeTransaction?.eligibleTransactions?.some((transaction) => transaction?.receipt?.source === localSource),
-    );
+function valuesOf(value: unknown): unknown[] {
+    return isRecord(value) ? Object.values(value) : [];
 }
 
-/** Whether the answer to an upload carries the server's own copy: the remote receipt, or the stored message with its attachments. */
+function hasLocalReceipt(entry: unknown, localSource: string): boolean {
+    return isRecord(entry) && isRecord(entry.receipt) && entry.receipt.source === localSource;
+}
+
+/** Whether an expense, draft, split, merge, or search snapshot still holds this local URL. */
+function isOnlyCopy(localSource: string): boolean {
+    const mergeDrafts = Object.values(mergeTransactions ?? {});
+    const lists: unknown[][] = [
+        ...Object.values(transactionCollections).map((collection) => valuesOf(collection)),
+        mergeDrafts,
+        ...mergeDrafts.map((merge) => merge?.eligibleTransactions ?? []),
+        ...Object.values(snapshots ?? {}).map((snapshot) => valuesOf(snapshot?.data)),
+    ];
+    return lists.some((entries) => entries.some((entry) => hasLocalReceipt(entry, localSource)));
+}
+
+/** Whether the upload response carries the server's own receipt or attachment copy. */
 function hasServerCopy(data: Record<string, unknown>, onyxData: Response<OnyxKey>['onyxData']): boolean {
     return !!onyxData?.some(({key, value}) => {
         const update: unknown = value;
@@ -63,10 +56,7 @@ function hasServerCopy(data: Record<string, unknown>, onyxData: Response<OnyxKey
     });
 }
 
-/**
- * On web, an object URL keeps the whole file in memory until the tab closes. After a successful upload,
- * wait until the server's data has replaced the local source in Onyx, then let go of the local copy.
- */
+/** Frees uploaded web object URLs once the server's data has landed in Onyx. */
 function releaseUploadedFiles({data = {}}: AnyRequest, response: Response<OnyxKey>) {
     const files = Object.values(data).filter((value) => value instanceof File);
     if (files.length === 0 || !hasServerCopy(data, response.onyxData)) {
@@ -82,7 +72,7 @@ function releaseUploadedFiles({data = {}}: AnyRequest, response: Response<OnyxKe
                 }
             }
         })
-        // The server's data was not applied, so the screens still need the local copy.
+        // Server data was not applied, so screens still need the local copy.
         .catch(() => {});
 }
 
