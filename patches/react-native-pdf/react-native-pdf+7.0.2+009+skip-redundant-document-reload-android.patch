@@ -1,0 +1,61 @@
+diff --git a/node_modules/react-native-pdf/android/src/main/java/org/wonday/pdf/PdfView.java b/node_modules/react-native-pdf/android/src/main/java/org/wonday/pdf/PdfView.java
+index 7b801b2..ef042a7 100644
+--- a/node_modules/react-native-pdf/android/src/main/java/org/wonday/pdf/PdfView.java
++++ b/node_modules/react-native-pdf/android/src/main/java/org/wonday/pdf/PdfView.java
+@@ -59,6 +59,7 @@ import static java.lang.String.format;
+ 
+ import java.io.FileNotFoundException;
+ import java.io.InputStream;
++import java.util.Arrays;
+ 
+ import com.google.gson.Gson;
+ 
+@@ -88,6 +89,11 @@ public class PdfView extends PDFView implements OnPageChangeListener,OnLoadCompl
+ 
+     private float lastZoom = 0;
+ 
++    // The last page set through the `page` prop. `page` itself also follows scrolling.
++    private int pageProp = 1;
++    // Everything the last load started by drawPdf() was configured with, see getLoadConfig().
++    private String lastLoadConfig = null;
++
+     // used to store the parameters for `super.onSizeChanged`
+     private int oldW = 0;
+     private int oldH = 0;
+@@ -338,6 +344,15 @@ public class PdfView extends PDFView implements OnPageChangeListener,OnLoadCompl
+ 
+         if (this.path != null){
+ 
++            // drawPdf() runs up to three times per mount (setPath, onAfterUpdateTransaction, onAttachedToWindow) and on
++            // every prop update. Each extra load cancels the previous DecodingAsyncTask, which never closes the native
++            // document it may already have opened, so skip loads that would not change anything.
++            String loadConfig = this.getLoadConfig();
++            if (!this.isRecycled() && loadConfig.equals(this.lastLoadConfig)) {
++                return;
++            }
++            this.lastLoadConfig = loadConfig;
++
+             // set scale
+             this.setMinZoom(this.minScale);
+             this.setMaxZoom(this.maxScale);
+@@ -408,6 +423,12 @@ public class PdfView extends PDFView implements OnPageChangeListener,OnLoadCompl
+         }
+     }
+ 
++    private String getLoadConfig() {
++        return Arrays.asList(this.path, this.pageProp, this.horizontal, this.spacing, this.password, this.enableAntialiasing,
++            this.fitPolicy, this.pageSnap, this.autoSpacing, this.pageFling, this.singlePage, this.scrollEnabled,
++            this.enableDoubleTapZoom, this.enableAnnotationRendering, this.enableRTL, this.minScale, this.maxScale).toString();
++    }
++
+     public void setEnableDoubleTapZoom(boolean enableDoubleTapZoom) {
+         this.enableDoubleTapZoom = enableDoubleTapZoom;
+     }
+@@ -419,6 +440,7 @@ public class PdfView extends PDFView implements OnPageChangeListener,OnLoadCompl
+     // page start from 1
+     public void setPage(int page) {
+         this.page = Math.max(page, 1);
++        this.pageProp = this.page;
+     }
+ 
+     public void setEnableRTL(boolean enableRTL) {

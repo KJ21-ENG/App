@@ -139,3 +139,18 @@
 - Upstream PR/issue: https://github.com/wonday/react-native-pdf/pull/1054
 - E/App issue: https://github.com/Expensify/App/issues/96908
 - PR introducing patch: https://github.com/Expensify/App/pull/109446
+
+
+### [react-native-pdf+7.0.2+009+skip-redundant-document-reload-android.patch](react-native-pdf+7.0.2+009+skip-redundant-document-reload-android.patch)
+
+- Reason:
+
+    ```
+    On Android, `drawPdf()` runs up to three times per mount and on every prop update. Each extra load cancels the previous
+    `DecodingAsyncTask`, which never closes the native document it may already have opened, so every opened PDF leaves native
+    memory behind. The patch skips a load when nothing it is configured with has changed since the last one.
+    ```
+
+- Upstream PR/issue: https://github.com/wonday/react-native-pdf/issues/1046, https://github.com/wonday/react-native-pdf/pull/1047
+- E/App issue: none yet
+- PR introducing patch: none yet
