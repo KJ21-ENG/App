@@ -18,6 +18,7 @@ import useWindowDimensions from '@hooks/useWindowDimensions';
 
 import {isMobile, isMobileWebKit, isSafari} from '@libs/Browser';
 import type {ForwardedFSClassProps} from '@libs/Fullstory/types';
+import releaseClosedScreenMemory from '@libs/releaseClosedScreenMemory';
 import addViewportResizeListener from '@libs/VisualViewport';
 
 import CONST from '@src/CONST';
@@ -205,6 +206,8 @@ function ScreenWrapperContainer({
             removeResizeListener();
         };
     }, [setIsBlurred]);
+
+    useEffect(() => releaseClosedScreenMemory, []);
 
     return (
         <View
