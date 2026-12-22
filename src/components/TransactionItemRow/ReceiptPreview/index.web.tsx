@@ -26,7 +26,7 @@ import type ReceiptPreviewProps from './types';
 
 import getAnchoredPreviewPosition from './getAnchoredPreviewPosition';
 
-function ReceiptPreview({source, hovered, isEReceipt = false, transactionItem, anchorPosition}: ReceiptPreviewProps) {
+function ReceiptPreview({source, placeholderSource, hovered, isEReceipt = false, transactionItem, anchorPosition}: ReceiptPreviewProps) {
     const isDistanceEReceipt = isDistanceRequest(transactionItem) && !isManualDistanceRequest(transactionItem);
     const isPerDiemEReceipt = isPerDiemRequest(transactionItem) && !hasReceiptSource(transactionItem) && !!transactionItem.transactionID;
     const styles = useThemeStyles();
@@ -40,6 +40,7 @@ function ReceiptPreview({source, hovered, isEReceipt = false, transactionItem, a
     const hasMeasured = useRef(false);
     const {windowWidth, windowHeight} = useWindowDimensions();
     const [isLoading, setIsLoading] = useState(true);
+    const [hasLoadFailed, setHasLoadFailed] = useState(false);
     // Measured preview height, used to clamp the vertical position so a tall receipt never runs off the bottom edge.
     const [previewHeight, setPreviewHeight] = useState(0);
 
@@ -75,10 +76,12 @@ function ReceiptPreview({source, hovered, isEReceipt = false, transactionItem, a
         const {width, height} = e.nativeEvent;
         updateImageAspectRatio(width, height);
         setIsLoading(false);
+        setHasLoadFailed(false);
     };
 
     const handleError = () => {
         setIsLoading(false);
+        setHasLoadFailed(true);
     };
 
     useEffect(() => {
@@ -92,6 +95,8 @@ function ReceiptPreview({source, hovered, isEReceipt = false, transactionItem, a
     const shouldShowImage = source && !(isEReceipt || isDistanceEReceipt || isPerDiemEReceipt);
     const shouldShowDistanceEReceipt = isDistanceEReceipt && !isEReceipt && !isPerDiemEReceipt;
     const sourceObject = typeof source === 'string' ? {uri: source} : source;
+    const shouldShowPlaceholder = (isLoading || hasLoadFailed) && !!placeholderSource;
+    const placeholderObject = typeof placeholderSource === 'string' ? {uri: placeholderSource} : placeholderSource;
 
     const anchoredPositionStyle = getAnchoredPreviewPosition(anchorPosition, windowWidth, windowHeight, previewHeight);
 
@@ -104,6 +109,15 @@ function ReceiptPreview({source, hovered, isEReceipt = false, transactionItem, a
         >
             {shouldShowImage ? (
                 <View style={[styles.w100]}>
+                    {shouldShowPlaceholder && (
+                        // eslint-disable-next-line react-native-a11y/has-valid-accessibility-ignores-invert-colors -- Custom Image wrapper does not support this prop.
+                        <Image
+                            source={placeholderObject}
+                            style={[styles.pAbsolute, styles.w100, styles.h100]}
+                            onLoad={(e) => updateImageAspectRatio(e.nativeEvent.width, e.nativeEvent.height)}
+                            isAuthTokenRequired
+                        />
+                    )}
                     {isLoading && (
                         <View style={[StyleSheet.absoluteFill, styles.justifyContentCenter, styles.alignItemsCenter]}>
                             <ActivityIndicator size={CONST.ACTIVITY_INDICATOR_SIZE.LARGE} />
