@@ -1,5 +1,5 @@
 import ONYXKEYS from '@src/ONYXKEYS';
-import type {Transaction} from '@src/types/onyx';
+import type {MergeTransaction, Transaction} from '@src/types/onyx';
 import type {AnyRequest} from '@src/types/onyx/Request';
 import type Response from '@src/types/onyx/Response';
 
@@ -13,6 +13,8 @@ import ReceiptStorage from './ReceiptStorage';
 
 let transactions: OnyxCollection<Transaction>;
 let transactionDrafts: OnyxCollection<Transaction>;
+let splitTransactionDrafts: OnyxCollection<Transaction>;
+let mergeTransactions: OnyxCollection<MergeTransaction>;
 
 // We use `connectWithoutView` because these are read only after an upload, never by a screen.
 Onyx.connectWithoutView({
@@ -23,13 +25,28 @@ Onyx.connectWithoutView({
     key: ONYXKEYS.COLLECTION.TRANSACTION_DRAFT,
     callback: (value) => (transactionDrafts = value),
 });
+Onyx.connectWithoutView({
+    key: ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT,
+    callback: (value) => (splitTransactionDrafts = value),
+});
+Onyx.connectWithoutView({
+    key: ONYXKEYS.COLLECTION.MERGE_TRANSACTION,
+    callback: (value) => (mergeTransactions = value),
+});
 
 /**
- * Whether an expense or a draft still has only this local copy. Happens when a tracked expense is submitted before its
- * first upload is done (the draft reuses the file), or when the server refuses a new receipt and the first one is put back.
+ * Whether an expense, draft, split draft, or merge draft still has only this local copy. Happens when a tracked expense
+ * is submitted before its upload is done, when an in-flight split or merge copies the receipt, or when the server refuses
+ * a new receipt and puts the first one back.
  */
 function isOnlyCopy(localSource: string): boolean {
-    return [transactions, transactionDrafts].some((collection) => Object.values(collection ?? {}).some((transaction) => transaction?.receipt?.source === localSource));
+    if ([transactions, transactionDrafts, splitTransactionDrafts].some((collection) => Object.values(collection ?? {}).some((transaction) => transaction?.receipt?.source === localSource))) {
+        return true;
+    }
+    return Object.values(mergeTransactions ?? {}).some(
+        (mergeTransaction) =>
+            mergeTransaction?.receipt?.source === localSource || mergeTransaction?.eligibleTransactions?.some((transaction) => transaction?.receipt?.source === localSource),
+    );
 }
 
 /** Whether the answer to an upload carries the server's own copy: the remote receipt, or the stored message with its attachments. */
