@@ -357,9 +357,24 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             const transaction = buildTransaction('txTwoViews', {
                 receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
             });
+            const receiptURIs = getThumbnailAndImageURIs(transaction);
 
-            const firstView = renderReceiptImage(transaction);
-            const secondView = renderReceiptImage(transaction);
+            const view = render(
+                <>
+                    <ReportActionItemImage
+                        key="first"
+                        {...receiptURIs}
+                        transaction={transaction}
+                        shouldUseThumbnailImage
+                    />
+                    <ReportActionItemImage
+                        key="second"
+                        {...receiptURIs}
+                        transaction={transaction}
+                        shouldUseThumbnailImage
+                    />
+                </>,
+            );
 
             expect(screen.getAllByTestId('receipt-image')).toHaveLength(2);
             for (const image of screen.getAllByTestId('receipt-image')) {
@@ -370,11 +385,24 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             expect(revokeObjectURLSpy).not.toHaveBeenCalled();
             expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
 
-            firstView.unmount();
+            // Unmount only the first image; the second must keep the blob URL alive.
+            view.rerender(
+                <>
+                    {false}
+                    <ReportActionItemImage
+                        key="second"
+                        {...receiptURIs}
+                        transaction={transaction}
+                        shouldUseThumbnailImage
+                    />
+                </>,
+            );
+            expect(screen.getAllByTestId('receipt-image')).toHaveLength(1);
             expect(revokeObjectURLSpy).not.toHaveBeenCalled();
             expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
 
-            secondView.unmount();
+            // Unmount the last image; now the blob URL must be released.
+            view.unmount();
             expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
             expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
             expect(ReceiptStorage.resolve(blobUrl)).toBeUndefined();
@@ -384,24 +412,16 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
     describe('4. Mounting before retain and after markUploaded', () => {
         it('does not revoke the local URL while a receipt image mounted before retain is displaying it', () => {
             const blobUrl = 'blob:https://new.expensify.com/case4-mounted-before-retain';
-            const transaction = buildTransaction('txBeforeRetain', {
-                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
+            const optimisticTransaction = buildTransaction('txBeforeRetain', {
+                receipt: {source: blobUrl, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
             });
 
-            // Mounted before the source is known to the session.
-            const view = renderReceiptImage(transaction);
-
-            // Source becomes known to the session and the mounted view re-renders with the same localSource.
-            ReceiptStorage.retain(blobUrl);
-            const updatedTransaction = {...transaction, amount: 2500};
-            view.rerender(
-                <ReportActionItemImage
-                    {...getThumbnailAndImageURIs(updatedTransaction)}
-                    transaction={updatedTransaction}
-                    shouldUseThumbnailImage
-                />,
-            );
+            // Mounted before the source is known to the session (ReceiptStorage.retain has not run yet).
+            const view = renderReceiptImage(optimisticTransaction);
             expect(screen.getByTestId('receipt-image')).toHaveProp('source', {uri: blobUrl});
+
+            // Source becomes known to the session while the image stays mounted with the same localSource.
+            ReceiptStorage.retain(blobUrl);
 
             // Upload finishes while this mounted image is actively displaying the local blob URL.
             ReceiptStorage.markUploaded(blobUrl);
@@ -436,19 +456,58 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             const transaction = buildTransaction('txAfterMarkHeld', {
                 receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
             });
+            const receiptURIs = getThumbnailAndImageURIs(transaction);
 
-            const firstView = renderReceiptImage(transaction);
+            const view = render(
+                <>
+                    <ReportActionItemImage
+                        key="first"
+                        {...receiptURIs}
+                        transaction={transaction}
+                        shouldUseThumbnailImage
+                    />
+                    {false}
+                </>,
+            );
             ReceiptStorage.markUploaded(blobUrl);
             expect(revokeObjectURLSpy).not.toHaveBeenCalled();
 
-            const secondView = renderReceiptImage(transaction);
+            // Mount a second image after markUploaded while the first is still mounted.
+            view.rerender(
+                <>
+                    <ReportActionItemImage
+                        key="first"
+                        {...receiptURIs}
+                        transaction={transaction}
+                        shouldUseThumbnailImage
+                    />
+                    <ReportActionItemImage
+                        key="second"
+                        {...receiptURIs}
+                        transaction={transaction}
+                        shouldUseThumbnailImage
+                    />
+                </>,
+            );
+            expect(screen.getAllByTestId('receipt-image')).toHaveLength(2);
             expect(screen.getAllByTestId('receipt-image').at(1)).toHaveProp('source', {uri: blobUrl});
 
-            firstView.unmount();
+            // Unmount only the first image; the second mounted after markUploaded must stay alive.
+            view.rerender(
+                <>
+                    {false}
+                    <ReportActionItemImage
+                        key="second"
+                        {...receiptURIs}
+                        transaction={transaction}
+                        shouldUseThumbnailImage
+                    />
+                </>,
+            );
             expect(revokeObjectURLSpy).not.toHaveBeenCalled();
             expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
 
-            secondView.unmount();
+            view.unmount();
             expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
             expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
         });
