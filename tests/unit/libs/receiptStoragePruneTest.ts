@@ -433,7 +433,10 @@ describe('ReceiptStorage native ownership cleanup', () => {
             await waitForBatchedUpdates();
 
             jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async (request) => {
-                const txID = String(request.data?.transactionID ?? '');
+                const txID = typeof request.data?.transactionID === 'string' ? request.data.transactionID : undefined;
+                if (!txID) {
+                    return {jsonCode: 400};
+                }
                 const response: Response<OnyxKey> = {
                     jsonCode: CONST.JSON_CODE.SUCCESS,
                     onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.TRANSACTION}${txID}`, value: {receipt: {source: REMOTE_URL, filename: 'r.jpg'}}}],
@@ -474,7 +477,10 @@ describe('ReceiptStorage native ownership cleanup', () => {
             await waitForBatchedUpdates();
 
             jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async (request) => {
-                const txID = String(request.data?.transactionID ?? '');
+                const txID = typeof request.data?.transactionID === 'string' ? request.data.transactionID : undefined;
+                if (!txID) {
+                    return {jsonCode: 400};
+                }
                 const response: Response<OnyxKey> = {
                     jsonCode: CONST.JSON_CODE.SUCCESS,
                     onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.TRANSACTION}${txID}`, value: {receipt: {source: REMOTE_URL, filename: 'r.jpg'}}}],
@@ -513,7 +519,10 @@ describe('ReceiptStorage native ownership cleanup', () => {
             await waitForBatchedUpdates();
 
             jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async (request) => {
-                const txID = String(request.data?.transactionID ?? '');
+                const txID = typeof request.data?.transactionID === 'string' ? request.data.transactionID : undefined;
+                if (!txID) {
+                    return {jsonCode: 400};
+                }
                 const response: Response<OnyxKey> = {
                     jsonCode: CONST.JSON_CODE.SUCCESS,
                     onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.TRANSACTION}${txID}`, value: {receipt: {source: REMOTE_URL, filename: 'r.jpg'}}}],
