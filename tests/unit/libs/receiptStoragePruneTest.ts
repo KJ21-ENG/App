@@ -1,29 +1,37 @@
+import {clear as clearPersistedRequests, save as savePersistedRequest} from '@libs/actions/PersistedRequests';
+import * as QueuedOnyxUpdates from '@libs/actions/QueuedOnyxUpdates';
+import {WRITE_COMMANDS} from '@libs/API/types';
 import DateUtils from '@libs/DateUtils';
+import * as SequentialQueue from '@libs/Network/SequentialQueue';
+import * as NetworkState from '@libs/NetworkState';
 import readOnceOnyxValue from '@libs/readOnceOnyxValue';
-import type ReceiptStorageType from '@libs/ReceiptStorage/types';
+import ReceiptStorage from '@libs/ReceiptStorage';
 import releaseUploadedFiles from '@libs/releaseUploadedFiles';
+import * as RequestModule from '@libs/Request';
 
 import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 import type {Transaction} from '@src/types/onyx';
 import type {AnyRequest} from '@src/types/onyx/Request';
+import type Response from '@src/types/onyx/Response';
+
+import type {OnyxKey} from 'react-native-onyx';
 
 import Onyx from 'react-native-onyx';
 
 import waitForBatchedUpdates from '../../utils/waitForBatchedUpdates';
 
 const FOLDER = '/var/mobile/Containers/Data/Application/AAAA-1111/Documents/Receipts-Upload';
+const OLD_CONTAINER_FOLDER = '/var/mobile/Containers/Data/Application/OLD-UUID/Documents/Receipts-Upload';
 const REMOTE_URL = 'https://www.expensify.com/receipts/w_remote.jpg';
+const NOW_MS = Date.parse('2026-12-22T00:00:00Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
-const OLD_INSERTED = DateUtils.getDBTime(Date.now() - 35 * DAY_MS);
-const YOUNG_INSERTED = DateUtils.getDBTime(Date.now() - 20 * DAY_MS);
+const OLD_INSERTED = DateUtils.getDBTime(NOW_MS - 35 * DAY_MS);
+const YOUNG_INSERTED = DateUtils.getDBTime(NOW_MS - 20 * DAY_MS);
 
 const mockExists = jest.fn<Promise<boolean>, [string]>();
 const mockUnlink = jest.fn<Promise<void>, [string]>();
 const mockReadDir = jest.fn<Promise<Array<{name: string}>>, [string]>();
-const mockGetAllIncludingOngoing = jest.fn<AnyRequest[], []>();
-const mockGetCurrentFlushPromise = jest.fn<Promise<void>, []>();
-const mockMarkUploaded = jest.fn<void, [string]>();
 
 const actualDurableFolder: {toDurableName: (storedPath: string) => string | undefined} = jest.requireActual('@libs/ReceiptStorage/durableFolder');
 const mockToDurableName = jest.fn((storedPath: string) => actualDurableFolder.toDurableName(storedPath));
@@ -48,28 +56,21 @@ jest.mock('@libs/ReceiptStorage/durableFolder', () => ({
     toDurableName: (storedPath: string) => mockToDurableName(storedPath),
 }));
 
-jest.mock('@userActions/PersistedRequests', () => ({
-    ...jest.requireActual<Record<string, unknown>>('@userActions/PersistedRequests'),
-    getAllIncludingOngoing: () => mockGetAllIncludingOngoing(),
+jest.mock('@libs/ActiveClientManager', () => ({
+    isClientTheLeader: jest.fn(() => true),
+    isReady: jest.fn(() => Promise.resolve()),
+    init: jest.fn(),
+    getLogTab: jest.fn(),
 }));
 
-jest.mock('@libs/actions/QueuedOnyxUpdates', () => ({
-    ...jest.requireActual<Record<string, unknown>>('@libs/actions/QueuedOnyxUpdates'),
-    getCurrentFlushPromise: () => mockGetCurrentFlushPromise(),
-}));
-
-jest.mock('@libs/ReceiptStorage', () => ({
-    __esModule: true,
-    default: {
-        ...jest.requireActual<{default: Record<string, unknown>}>('@libs/ReceiptStorage').default,
-        markUploaded: (source: string) => mockMarkUploaded(source),
-    },
-}));
-
-const {default: NativeReceiptStorage}: {default: ReceiptStorageType} = jest.requireActual('@libs/ReceiptStorage/index.native.ts');
+jest.mock('@libs/ReceiptStorage', () => jest.requireActual<Record<string, unknown>>('@libs/ReceiptStorage/index.native.ts'));
 
 function uriFor(name: string): string {
     return `file://${FOLDER}/${name}`;
+}
+
+function oldUuidUriFor(name: string): string {
+    return `file://${OLD_CONTAINER_FOLDER}/${name}`;
 }
 
 function makeTransaction(transactionID: string, overrides: Partial<Transaction> = {}): Transaction {
@@ -86,6 +87,13 @@ function makeTransaction(transactionID: string, overrides: Partial<Transaction> 
     };
 }
 
+const flushMicrotasks = async () => {
+    await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+    });
+    await Promise.resolve();
+};
+
 async function runStartupSweep() {
     const originalRequestIdleCallback = global.requestIdleCallback;
     global.requestIdleCallback = (callback: IdleRequestCallback) => {
@@ -93,44 +101,56 @@ async function runStartupSweep() {
         return 0;
     };
     try {
-        await NativeReceiptStorage.sweepLeftovers();
+        await ReceiptStorage.sweepLeftovers();
     } finally {
         global.requestIdleCallback = originalRequestIdleCallback;
     }
 }
 
 describe('ReceiptStorage native ownership cleanup', () => {
+    let markUploadedSpy: jest.SpyInstance<void, [source: string]>;
+
     beforeAll(() => {
         Onyx.init({keys: ONYXKEYS});
     });
 
     beforeEach(async () => {
         jest.clearAllMocks();
-        jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-22T00:00:00Z'));
+        jest.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        markUploadedSpy = jest.spyOn(ReceiptStorage, 'markUploaded');
         mockExists.mockResolvedValue(true);
         mockUnlink.mockResolvedValue(undefined);
         mockReadDir.mockResolvedValue([]);
-        mockGetAllIncludingOngoing.mockReturnValue([]);
-        mockGetCurrentFlushPromise.mockResolvedValue(undefined);
+        NetworkState.setForceOffline(false);
+        SequentialQueue.resetQueue();
         await Onyx.clear();
+        await clearPersistedRequests();
+        await SequentialQueue.clearQueueFlushedData();
+        await QueuedOnyxUpdates.flushQueue();
         await Onyx.set(ONYXKEYS.HAS_LOADED_APP, true);
         await waitForBatchedUpdates();
     });
 
     afterEach(() => {
         jest.restoreAllMocks();
+        SequentialQueue.resetQueue();
+        NetworkState.setForceOffline(false);
     });
 
     describe('releaseUploadedFiles', () => {
-        it('extracts native plain file and receipt objects where instanceof File is false', async () => {
+        it('extracts native plain file objects and web File instances where instanceof File differs', async () => {
             const additionalFileKey = 'file_1';
+            const webBlobUrl = 'blob:https://new.expensify.com/native-compat-web-file';
+            const webFile = Object.assign(new File(['receipt-bytes'], 'web.jpg', {type: 'image/jpeg'}), {uri: webBlobUrl});
+
             releaseUploadedFiles(
                 {
-                    command: 'AddAttachment',
+                    command: WRITE_COMMANDS.ADD_ATTACHMENT,
                     data: {
                         reportActionID: 'action1',
                         file: {uri: uriFor('photo_1.jpg'), name: 'photo.jpg', type: 'image/jpeg'},
                         [additionalFileKey]: {uri: uriFor('photo_2.jpg'), source: uriFor('photo_2.jpg')},
+                        webCopy: webFile,
                         bundled: {source: 42},
                     },
                 } as AnyRequest,
@@ -140,35 +160,251 @@ describe('ReceiptStorage native ownership cleanup', () => {
             );
 
             await waitForBatchedUpdates();
+            await flushMicrotasks();
 
-            expect(mockMarkUploaded).toHaveBeenCalledTimes(2);
-            expect(mockMarkUploaded).toHaveBeenCalledWith(uriFor('photo_1.jpg'));
-            expect(mockMarkUploaded).toHaveBeenCalledWith(uriFor('photo_2.jpg'));
+            expect(markUploadedSpy).toHaveBeenCalledTimes(3);
+            expect(markUploadedSpy).toHaveBeenCalledWith(uriFor('photo_1.jpg'));
+            expect(markUploadedSpy).toHaveBeenCalledWith(uriFor('photo_2.jpg'));
+            expect(markUploadedSpy).toHaveBeenCalledWith(webBlobUrl);
+            expect(mockUnlink).toHaveBeenCalledWith(`${FOLDER}/photo_1.jpg`);
+            expect(mockUnlink).toHaveBeenCalledWith(`${FOLDER}/photo_2.jpg`);
+            expect(mockUnlink).toHaveBeenCalledTimes(2);
         });
 
         it('skips release when HTTP 200 has no server receipt copy or when flushing Onyx updates fails', async () => {
             releaseUploadedFiles(
                 {
-                    command: 'RequestMoney',
+                    command: WRITE_COMMANDS.REQUEST_MONEY,
                     data: {transactionID: 'tx_1', receipt: {source: uriFor('no_server_copy.jpg')}},
                 } as AnyRequest,
                 {onyxData: []},
             );
 
-            mockGetCurrentFlushPromise.mockRejectedValueOnce(new Error('flush failed'));
+            const flushFailResponse: Response<OnyxKey> = {
+                onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.TRANSACTION}tx_2`, value: {receipt: {source: REMOTE_URL}}}],
+            };
+            await QueuedOnyxUpdates.queueOnyxUpdates(flushFailResponse.onyxData ?? []);
+            const updateSpy = jest.spyOn(Onyx, 'update').mockRejectedValueOnce(new Error('flush failed'));
+
             releaseUploadedFiles(
                 {
-                    command: 'RequestMoney',
+                    command: WRITE_COMMANDS.REQUEST_MONEY,
                     data: {transactionID: 'tx_2', receipt: {source: uriFor('flush_failed.jpg')}},
                 } as AnyRequest,
-                {
-                    onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.TRANSACTION}tx_2`, value: {receipt: {source: REMOTE_URL}}}],
-                },
+                flushFailResponse,
             );
 
+            await expect(QueuedOnyxUpdates.flushQueue()).rejects.toThrow('flush failed');
+            updateSpy.mockRestore();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(markUploadedSpy).not.toHaveBeenCalled();
+            expect(mockUnlink).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('end-to-end SequentialQueue same-flush rollback (3b) and tracked-expense draft (3c)', () => {
+        it('keeps the first manual receipt on disk when ReplaceReceipt returns 402 and restores it in the same flush (3b, same path)', async () => {
+            const firstUri = uriFor('first_manual_same.jpg');
+            const secondUri = uriFor('second_replace_same.jpg');
+            const transactionID = 'txReplaceRollbackSame';
+            const transactionKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
+
+            await Onyx.set(
+                transactionKey,
+                makeTransaction(transactionID, {
+                    receipt: {source: secondUri, localSource: null, filename: 'second.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+                }),
+            );
             await waitForBatchedUpdates();
 
-            expect(mockMarkUploaded).not.toHaveBeenCalled();
+            let callCount = 0;
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                callCount += 1;
+                if (callCount === 1) {
+                    const firstResponse: Response<OnyxKey> = {
+                        jsonCode: CONST.JSON_CODE.SUCCESS,
+                        onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: transactionKey, value: {receipt: {source: REMOTE_URL, filename: 'first.jpg'}}}],
+                    };
+                    await QueuedOnyxUpdates.queueOnyxUpdates(firstResponse.onyxData ?? []);
+                    return firstResponse;
+                }
+                await QueuedOnyxUpdates.queueOnyxUpdates([
+                    {
+                        onyxMethod: Onyx.METHOD.MERGE,
+                        key: transactionKey,
+                        value: {
+                            receipt: {source: firstUri, filename: 'first.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+                            errors: {
+                                replaceError: {error: CONST.IOU.RECEIPT_ERROR, source: secondUri, filename: 'second.jpg'},
+                            },
+                        },
+                    },
+                ]);
+                return {jsonCode: 402};
+            });
+
+            SequentialQueue.pause();
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID, receipt: {uri: firstUri, name: 'first.jpg', type: 'image/jpeg'}},
+            });
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REPLACE_RECEIPT,
+                data: {transactionID, receipt: {uri: secondUri, name: 'second.jpg', type: 'image/jpeg'}},
+            });
+            SequentialQueue.unpause();
+
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect((await readOnceOnyxValue(transactionKey))?.receipt?.source).toBe(firstUri);
+            expect(markUploadedSpy).not.toHaveBeenCalledWith(firstUri);
+            expect(mockUnlink).not.toHaveBeenCalled();
+        });
+
+        it('keeps the first manual receipt inside native markUploaded even across a container UUID move in the same flush (3b, cross-UUID)', async () => {
+            const currentFirstUri = uriFor('first_manual_moved.jpg');
+            const oldUuidFirstUri = oldUuidUriFor('first_manual_moved.jpg');
+            const secondUri = uriFor('second_replace_moved.jpg');
+            const transactionID = 'txReplaceRollbackMoved';
+            const transactionKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
+
+            await Onyx.set(
+                transactionKey,
+                makeTransaction(transactionID, {
+                    receipt: {source: secondUri, localSource: null, filename: 'second.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+                }),
+            );
+            await waitForBatchedUpdates();
+
+            let callCount = 0;
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                callCount += 1;
+                if (callCount === 1) {
+                    const firstResponse: Response<OnyxKey> = {
+                        jsonCode: CONST.JSON_CODE.SUCCESS,
+                        onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: transactionKey, value: {receipt: {source: REMOTE_URL, filename: 'first.jpg'}}}],
+                    };
+                    await QueuedOnyxUpdates.queueOnyxUpdates(firstResponse.onyxData ?? []);
+                    return firstResponse;
+                }
+                await QueuedOnyxUpdates.queueOnyxUpdates([
+                    {
+                        onyxMethod: Onyx.METHOD.MERGE,
+                        key: transactionKey,
+                        value: {
+                            receipt: {source: oldUuidFirstUri, filename: 'first.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+                            errors: {
+                                replaceError: {error: CONST.IOU.RECEIPT_ERROR, source: secondUri, filename: 'second.jpg'},
+                            },
+                        },
+                    },
+                ]);
+                return {jsonCode: 402};
+            });
+
+            SequentialQueue.pause();
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID, receipt: {uri: currentFirstUri, name: 'first.jpg', type: 'image/jpeg'}},
+            });
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REPLACE_RECEIPT,
+                data: {transactionID, receipt: {uri: secondUri, name: 'second.jpg', type: 'image/jpeg'}},
+            });
+            SequentialQueue.unpause();
+
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            // Exact-string isOnlyCopy misses across an iOS container UUID move, so native markUploaded runs and still protects the file.
+            expect((await readOnceOnyxValue(transactionKey))?.receipt?.source).toBe(oldUuidFirstUri);
+            expect(markUploadedSpy).toHaveBeenCalledWith(currentFirstUri);
+            expect(mockUnlink).not.toHaveBeenCalled();
+        });
+
+        it('keeps the file on disk when Submit/Categorize/Share copied receipt.source to transactionsDraft before TrackExpense finished (3c, same path)', async () => {
+            const localUri = uriFor('tracked_draft_same.jpg');
+            const transactionID = 'txTrackedDraftSame';
+            const transactionKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
+            const draftKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}${transactionID}`;
+            const trackedTransaction = makeTransaction(transactionID, {
+                receipt: {source: localUri, localSource: null, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+            });
+
+            await Onyx.set(transactionKey, trackedTransaction);
+            await Onyx.set(draftKey, trackedTransaction);
+            await waitForBatchedUpdates();
+
+            const response: Response<OnyxKey> = {
+                jsonCode: CONST.JSON_CODE.SUCCESS,
+                onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: transactionKey, value: {receipt: {source: REMOTE_URL, filename: 'receipt.jpg'}}}],
+            };
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.TRACK_EXPENSE,
+                data: {transactionID, receipt: {uri: localUri, name: 'receipt.jpg', type: 'image/jpeg'}},
+            });
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect((await readOnceOnyxValue(transactionKey))?.receipt?.source).toBe(REMOTE_URL);
+            expect((await readOnceOnyxValue(draftKey))?.receipt?.source).toBe(localUri);
+            expect(markUploadedSpy).not.toHaveBeenCalledWith(localUri);
+            expect(mockUnlink).not.toHaveBeenCalled();
+        });
+
+        it('keeps the file inside native markUploaded when transactionsDraft references the receipt under an older container UUID (3c, cross-UUID)', async () => {
+            const currentUri = uriFor('tracked_draft_moved.jpg');
+            const oldUuidUri = oldUuidUriFor('tracked_draft_moved.jpg');
+            const transactionID = 'txTrackedDraftMoved';
+            const transactionKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
+            const draftKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}${transactionID}`;
+
+            await Onyx.set(
+                transactionKey,
+                makeTransaction(transactionID, {
+                    receipt: {source: currentUri, localSource: null, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+                }),
+            );
+            await Onyx.set(
+                draftKey,
+                makeTransaction(transactionID, {
+                    receipt: {source: oldUuidUri, localSource: null, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+                }),
+            );
+            await waitForBatchedUpdates();
+
+            const response: Response<OnyxKey> = {
+                jsonCode: CONST.JSON_CODE.SUCCESS,
+                onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: transactionKey, value: {receipt: {source: REMOTE_URL, filename: 'receipt.jpg'}}}],
+            };
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.TRACK_EXPENSE,
+                data: {transactionID, receipt: {uri: currentUri, name: 'receipt.jpg', type: 'image/jpeg'}},
+            });
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect((await readOnceOnyxValue(transactionKey))?.receipt?.source).toBe(REMOTE_URL);
+            expect((await readOnceOnyxValue(draftKey))?.receipt?.source).toBe(oldUuidUri);
+            expect(markUploadedSpy).toHaveBeenCalledWith(currentUri);
+            expect(mockUnlink).not.toHaveBeenCalled();
         });
     });
 
@@ -182,8 +418,8 @@ describe('ReceiptStorage native ownership cleanup', () => {
             );
             await waitForBatchedUpdates();
 
-            NativeReceiptStorage.markUploaded(uriFor('chat_1.jpg'));
-            NativeReceiptStorage.markUploaded(uriFor('split_1.jpg'));
+            ReceiptStorage.markUploaded(uriFor('chat_1.jpg'));
+            ReceiptStorage.markUploaded(uriFor('split_1.jpg'));
             await waitForBatchedUpdates();
 
             expect(mockUnlink).toHaveBeenCalledWith(`${FOLDER}/chat_1.jpg`);
@@ -199,7 +435,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
             );
             await waitForBatchedUpdates();
 
-            NativeReceiptStorage.markUploaded(uriFor('scan_1.jpg'));
+            ReceiptStorage.markUploaded(uriFor('scan_1.jpg'));
             await waitForBatchedUpdates();
 
             expect(mockUnlink).not.toHaveBeenCalled();
@@ -207,14 +443,16 @@ describe('ReceiptStorage native ownership cleanup', () => {
 
         it('keeps a file shared by another queued or ongoing request until the last one finishes', async () => {
             const shared = uriFor('shared_1.jpg');
-            mockGetAllIncludingOngoing.mockReturnValue([{command: 'CategorizeTrackedExpense', data: {receipt: {source: shared}}} as AnyRequest]);
+            await savePersistedRequest({command: WRITE_COMMANDS.CATEGORIZE_TRACKED_EXPENSE, data: {receipt: {source: shared}}} as AnyRequest);
+            await waitForBatchedUpdates();
 
-            NativeReceiptStorage.markUploaded(shared);
+            ReceiptStorage.markUploaded(shared);
             await waitForBatchedUpdates();
             expect(mockUnlink).not.toHaveBeenCalled();
 
-            mockGetAllIncludingOngoing.mockReturnValue([]);
-            NativeReceiptStorage.markUploaded(shared);
+            await clearPersistedRequests();
+            await waitForBatchedUpdates();
+            ReceiptStorage.markUploaded(shared);
             await waitForBatchedUpdates();
             expect(mockUnlink).toHaveBeenCalledWith(`${FOLDER}/shared_1.jpg`);
         });
@@ -233,8 +471,8 @@ describe('ReceiptStorage native ownership cleanup', () => {
             });
             await waitForBatchedUpdates();
 
-            NativeReceiptStorage.markUploaded(uriFor('failed_retry.jpg'));
-            NativeReceiptStorage.markUploaded(uriFor('still_local.jpg'));
+            ReceiptStorage.markUploaded(uriFor('failed_retry.jpg'));
+            ReceiptStorage.markUploaded(uriFor('still_local.jpg'));
             await waitForBatchedUpdates();
 
             expect(mockUnlink).not.toHaveBeenCalled();
@@ -257,8 +495,8 @@ describe('ReceiptStorage native ownership cleanup', () => {
             });
             await waitForBatchedUpdates();
 
-            NativeReceiptStorage.markUploaded(uriFor('draft_single.jpg'));
-            NativeReceiptStorage.markUploaded(uriFor('page_2.jpg'));
+            ReceiptStorage.markUploaded(uriFor('draft_single.jpg'));
+            ReceiptStorage.markUploaded(uriFor('page_2.jpg'));
             await waitForBatchedUpdates();
 
             expect(mockUnlink).not.toHaveBeenCalled();
@@ -268,10 +506,10 @@ describe('ReceiptStorage native ownership cleanup', () => {
             await Onyx.set(ONYXKEYS.HAS_LOADED_APP, false);
             await waitForBatchedUpdates();
 
-            NativeReceiptStorage.markUploaded(uriFor('unloaded.jpg'));
+            ReceiptStorage.markUploaded(uriFor('unloaded.jpg'));
             await Onyx.set(ONYXKEYS.HAS_LOADED_APP, true);
             await waitForBatchedUpdates();
-            NativeReceiptStorage.markUploaded('file:///var/mobile/Caches/other.jpg');
+            ReceiptStorage.markUploaded('file:///var/mobile/Caches/other.jpg');
             await waitForBatchedUpdates();
 
             expect(mockUnlink).not.toHaveBeenCalled();
@@ -280,7 +518,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
         it('swallows unlink failures without throwing', async () => {
             mockUnlink.mockRejectedValueOnce(new Error('EACCES'));
 
-            expect(() => NativeReceiptStorage.markUploaded(uriFor('locked.jpg'))).not.toThrow();
+            expect(() => ReceiptStorage.markUploaded(uriFor('locked.jpg'))).not.toThrow();
             await waitForBatchedUpdates();
 
             expect(mockUnlink).toHaveBeenCalledWith(`${FOLDER}/locked.jpg`);
@@ -351,7 +589,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
         });
 
         it('keeps synced scan receipts younger than 30 days, errored, queued, or still local', async () => {
-            mockGetAllIncludingOngoing.mockReturnValue([{command: 'RequestMoney', data: {receipt: {source: uriFor('queued_old.jpg')}}} as AnyRequest]);
+            await savePersistedRequest({command: WRITE_COMMANDS.REQUEST_MONEY, data: {receipt: {source: uriFor('queued_old.jpg')}}} as AnyRequest);
 
             await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_young`]: makeTransaction('tx_young', {
@@ -420,7 +658,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
             };
 
             try {
-                await NativeReceiptStorage.sweepLeftovers();
+                await ReceiptStorage.sweepLeftovers();
                 expect(mockUnlink).not.toHaveBeenCalled();
 
                 await Onyx.set(ONYXKEYS.HAS_LOADED_APP, true);

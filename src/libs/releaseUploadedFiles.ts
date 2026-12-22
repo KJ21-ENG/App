@@ -1,12 +1,36 @@
 import ONYXKEYS from '@src/ONYXKEYS';
+import type {Transaction} from '@src/types/onyx';
 import type {AnyRequest} from '@src/types/onyx/Request';
 import type Response from '@src/types/onyx/Response';
 
-import type {OnyxKey} from 'react-native-onyx';
+import type {OnyxCollection, OnyxKey} from 'react-native-onyx';
+
+import Onyx from 'react-native-onyx';
 
 import {getCurrentFlushPromise} from './actions/QueuedOnyxUpdates';
 import {isRecord} from './ObjectUtils';
 import ReceiptStorage from './ReceiptStorage';
+
+let transactions: OnyxCollection<Transaction>;
+let transactionDrafts: OnyxCollection<Transaction>;
+
+// We use `connectWithoutView` because these are read only after an upload, never by a screen.
+Onyx.connectWithoutView({
+    key: ONYXKEYS.COLLECTION.TRANSACTION,
+    callback: (value) => (transactions = value),
+});
+Onyx.connectWithoutView({
+    key: ONYXKEYS.COLLECTION.TRANSACTION_DRAFT,
+    callback: (value) => (transactionDrafts = value),
+});
+
+/**
+ * Whether an expense or a draft still has only this local copy. Happens when a tracked expense is submitted before its
+ * first upload is done (the draft reuses the file), or when the server refuses a new receipt and the first one is put back.
+ */
+function isOnlyCopy(localSource: string): boolean {
+    return [transactions, transactionDrafts].some((collection) => Object.values(collection ?? {}).some((transaction) => transaction?.receipt?.source === localSource));
+}
 
 /** Whether the answer to an upload carries the server's own copy: the remote receipt, or the stored message with its attachments. */
 function hasServerCopy(data: Record<string, unknown>, onyxData: Response<OnyxKey>['onyxData']): boolean {
@@ -36,7 +60,9 @@ function releaseUploadedFiles({data = {}}: AnyRequest, response: Response<OnyxKe
     getCurrentFlushPromise()
         .then(() => {
             for (const localSource of sources) {
-                ReceiptStorage.markUploaded(localSource);
+                if (!isOnlyCopy(localSource)) {
+                    ReceiptStorage.markUploaded(localSource);
+                }
             }
         })
         // The server's data was not applied, so the screens still need the local copy.
