@@ -462,7 +462,8 @@ describe('ReceiptStorage native ownership cleanup', () => {
             expect(mockUnlink).toHaveBeenCalledWith(`${FOLDER}/a_old.jpg`);
             expect(mockUnlink).toHaveBeenCalledWith(`${FOLDER}/b_old.jpg`);
             const txA = await readOnceOnyxValue(`${ONYXKEYS.COLLECTION.TRANSACTION}tx_a`);
-            expect(txA?.receipt?.localSource).toBeNull();
+            expect(txA?.receipt?.localSource).toBeUndefined();
+            expect(txA?.receipt?.source).toBe(REMOTE_URL);
         });
     });
 });
