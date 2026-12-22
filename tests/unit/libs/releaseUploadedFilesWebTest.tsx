@@ -29,6 +29,8 @@ import Onyx from 'react-native-onyx';
 import getOnyxValue from '../../utils/getOnyxValue';
 import waitForBatchedUpdates from '../../utils/waitForBatchedUpdates';
 
+jest.mock('@libs/ReceiptStorage', () => jest.requireActual<Record<string, unknown>>('@libs/ReceiptStorage/index.ts'));
+
 jest.mock('@libs/ActiveClientManager', () => ({
     isClientTheLeader: jest.fn(() => true),
     isReady: jest.fn(() => Promise.resolve()),
@@ -79,7 +81,7 @@ function buildTransaction(transactionID: string, overrides: Partial<Transaction>
         receipt: {
             source: REMOTE_RECEIPT_1,
             filename: 'receipt.jpg',
-            state: CONST.IOU.RECEIPT_STATE.SCANREADY,
+            state: CONST.IOU.RECEIPT_STATE.SCAN_READY,
         },
         ...overrides,
     };
@@ -353,7 +355,7 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             ReceiptStorage.retain(blobUrl);
 
             const transaction = buildTransaction('txTwoViews', {
-                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
             });
 
             const firstView = renderReceiptImage(transaction);
@@ -383,7 +385,7 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
         it('does not revoke the local URL while a receipt image mounted before retain is displaying it', () => {
             const blobUrl = 'blob:https://new.expensify.com/case4-mounted-before-retain';
             const transaction = buildTransaction('txBeforeRetain', {
-                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
             });
 
             // Mounted before the source is known to the session.
@@ -420,7 +422,7 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
 
             const transaction = buildTransaction('txAfterRevoke', {
-                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
             });
             renderReceiptImage(transaction);
 
@@ -432,7 +434,7 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             ReceiptStorage.retain(blobUrl);
 
             const transaction = buildTransaction('txAfterMarkHeld', {
-                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
             });
 
             const firstView = renderReceiptImage(transaction);
@@ -463,7 +465,7 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             ReceiptStorage.retain(blobUrl);
 
             const transaction = buildTransaction('txReRetained', {
-                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
             });
             renderReceiptImage(transaction);
 
@@ -565,10 +567,10 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             const txKey2 = `${ONYXKEYS.COLLECTION.TRANSACTION}txExp2`;
             await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
                 [txKey1]: buildTransaction('txExp1', {
-                    receipt: {source: blobUrl, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+                    receipt: {source: blobUrl, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
                 }),
                 [txKey2]: buildTransaction('txExp2', {
-                    receipt: {source: blobUrl, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+                    receipt: {source: blobUrl, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
                 }),
             });
 
