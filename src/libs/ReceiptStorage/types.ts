@@ -35,6 +35,15 @@ type ReceiptStorage = {
     /** Re-roots a stored source onto the current folder. A remote source passes through unchanged. */
     resolve: (source: ReceiptSource | null | undefined) => string | undefined;
 
+    /**
+     * Keeps a local source readable while a screen shows it. Returns the function that ends the hold.
+     * No-op on native (files are durable).
+     */
+    holdWhileShown: (source: string | null | undefined) => (() => void) | undefined;
+
+    /** The server has this file, so its local copy is freed as soon as no screen shows it. No-op on native. */
+    markUploaded: (source: string) => void;
+
     /** Deletes copies an interrupted swap left in the receipts folder, once the app is idle after startup. */
     sweepLeftovers: () => Promise<void>;
 };
