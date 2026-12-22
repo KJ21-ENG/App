@@ -18,10 +18,11 @@ import ONYXKEYS from '@src/ONYXKEYS';
 import type {Transaction} from '@src/types/onyx';
 import type {AnyRequest} from '@src/types/onyx/Request';
 import type Response from '@src/types/onyx/Response';
+import type {SearchResultDataType} from '@src/types/onyx/SearchResults';
 
 import type {ComponentType, ReactNode} from 'react';
 import type {ImageProps} from 'react-native';
-import type {OnyxKey} from 'react-native-onyx';
+import type {NullishDeep, OnyxKey} from 'react-native-onyx';
 
 import React from 'react';
 import {View} from 'react-native';
@@ -128,7 +129,8 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
     let revokeObjectURLSpy: jest.SpyInstance<void, [string]>;
 
     beforeAll(() => {
-        Onyx.init({keys: ONYXKEYS});
+        // Match src/setup/index.ts so Onyx.update merges transaction receipt updates into cached search snapshots.
+        Onyx.init({keys: ONYXKEYS, snapshotMergeKeys: ['pendingAction', 'pendingFields', 'receipt']});
     });
 
     beforeEach(async () => {
@@ -768,15 +770,17 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
         });
 
-        it('keeps the file alive while splitTransactionDraft still names the local URL during a split edit', async () => {
+        it('keeps the file alive when splitTransactionDraft still names it after another Create expense form replaces transactionsDraft_1', async () => {
             const blobUrl = 'blob:https://new.expensify.com/case5f-split-draft';
             const file = createBlobFile(blobUrl);
             ReceiptStorage.retain(blobUrl);
 
             const transactionID = 'txSplitDraft';
             const transactionKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
+            const creationDraftKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}${CONST.IOU.OPTIMISTIC_TRANSACTION_ID}`;
             const splitDraftKey: `${typeof ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT}${string}` = `${ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT}${transactionID}`;
-            // startSplitBill sets receipt.source without localSource; setDraftSplitTransaction deep-clones it into SPLIT_TRANSACTION_DRAFT.
+            // startSplitBill sets receipt.source without localSource and leaves transactionsDraft_1 behind (useSplitSubmission returns before cleanup).
+            // Editing the split clones receipt.source into splitTransactionDraft_<id>; another Create expense form then replaces transactionsDraft_1 before upload ends.
             const splitTransaction = buildTransaction(transactionID, {
                 reportID: CONST.REPORT.SPLIT_REPORT_ID,
                 amount: 0,
@@ -785,7 +789,9 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             });
 
             await Onyx.set(transactionKey, splitTransaction);
+            await Onyx.set(creationDraftKey, splitTransaction);
             await Onyx.set(splitDraftKey, splitTransaction);
+            await Onyx.set(creationDraftKey, buildTransaction(CONST.IOU.OPTIMISTIC_TRANSACTION_ID, {receipt: undefined}));
 
             const response = buildTransactionSuccessResponse(transactionID, REMOTE_RECEIPT_1);
             jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
@@ -802,7 +808,81 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             await flushMicrotasks();
 
             expect((await getOnyxValue(transactionKey))?.receipt?.source).toBe(REMOTE_RECEIPT_1);
+            expect((await getOnyxValue(creationDraftKey))?.receipt?.source).toBeUndefined();
             expect((await getOnyxValue(splitDraftKey))?.receipt?.source).toBe(blobUrl);
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
+
+        it('keeps the file alive when a search snapshot still names it after an upload and partial receipt edit merge in the same flush', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case5g-snapshot-stale';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const transactionID = 'txSnapshotStale';
+            const transactionKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
+            const snapshotKey: `${typeof ONYXKEYS.COLLECTION.SNAPSHOT}${number}` = `${ONYXKEYS.COLLECTION.SNAPSHOT}171759`;
+            const manualTransaction = buildTransaction(transactionID, {
+                receipt: {source: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+            });
+            const snapshotData: NullishDeep<SearchResultDataType> = {};
+            snapshotData[`${ONYXKEYS.COLLECTION.REPORT}report1`] = {reportID: 'report1'};
+            snapshotData[transactionKey] = manualTransaction;
+
+            await Onyx.set(transactionKey, manualTransaction);
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.SNAPSHOT}999999`, {
+                search: {hash: 999999, type: CONST.SEARCH.DATA_TYPES.EXPENSE, hasResults: false},
+            });
+            await Onyx.merge(snapshotKey, {
+                search: {hash: 171759, type: CONST.SEARCH.DATA_TYPES.EXPENSE, hasResults: true},
+                data: snapshotData,
+            });
+
+            let callCount = 0;
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                callCount += 1;
+                if (callCount === 1) {
+                    const uploadResponse = buildTransactionSuccessResponse(transactionID, REMOTE_RECEIPT_1);
+                    await QueuedOnyxUpdates.queueOnyxUpdates(uploadResponse.onyxData ?? []);
+                    return uploadResponse;
+                }
+                // Same flush: an edit response with receipt: {state: 'OPEN'} and no source causes Onyx 3.0.170's shallow snapshot merge to leave blobUrl in snapshot.data.
+                const editResponse: Response<OnyxKey> = {
+                    jsonCode: CONST.JSON_CODE.SUCCESS,
+                    onyxData: [
+                        {
+                            onyxMethod: Onyx.METHOD.MERGE,
+                            key: transactionKey,
+                            value: {
+                                merchant: 'Edited Cafe',
+                                receipt: {
+                                    state: CONST.IOU.RECEIPT_STATE.OPEN,
+                                },
+                            },
+                        },
+                    ],
+                };
+                await QueuedOnyxUpdates.queueOnyxUpdates(editResponse.onyxData ?? []);
+                return editResponse;
+            });
+
+            SequentialQueue.pause();
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID, receipt: file},
+            });
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.UPDATE_MONEY_REQUEST_MERCHANT,
+                data: {transactionID, merchant: 'Edited Cafe'},
+            });
+            SequentialQueue.unpause();
+
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect((await getOnyxValue(transactionKey))?.receipt?.source).toBe(REMOTE_RECEIPT_1);
+            expect((await getOnyxValue(snapshotKey))?.data?.[transactionKey]?.receipt?.source).toBe(blobUrl);
             expect(revokeObjectURLSpy).not.toHaveBeenCalled();
             expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
         });
