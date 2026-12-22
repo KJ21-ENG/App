@@ -684,6 +684,128 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             expect(revokeObjectURLSpy).not.toHaveBeenCalled();
             expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
         });
+
+        it('keeps the file alive while mergeTransaction.receipt still names the local URL during a merge', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case5d-merge-receipt';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const targetID = 'txMergeTarget';
+            const sourceID = 'txMergeSource';
+            const sourceKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${sourceID}`;
+            const mergeKey: `${typeof ONYXKEYS.COLLECTION.MERGE_TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.MERGE_TRANSACTION}${targetID}`;
+
+            await Onyx.set(
+                sourceKey,
+                buildTransaction(sourceID, {
+                    receipt: {source: blobUrl, localSource: null, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+                }),
+            );
+            await Onyx.merge(mergeKey, {
+                targetTransactionID: targetID,
+                sourceTransactionID: sourceID,
+                receipt: {source: blobUrl, localSource: null, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+            });
+
+            const response = buildTransactionSuccessResponse(sourceID, REMOTE_RECEIPT_1);
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: sourceID, receipt: file},
+            });
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect((await getOnyxValue(sourceKey))?.receipt?.source).toBe(REMOTE_RECEIPT_1);
+            expect((await getOnyxValue(mergeKey))?.receipt?.source).toBe(blobUrl);
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
+
+        it('keeps the file alive while mergeTransaction.eligibleTransactions still names the local URL before receipt selection', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case5e-merge-eligible-list';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const targetID = 'txMergeListTarget';
+            const sourceID = 'txMergeListSource';
+            const sourceKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${sourceID}`;
+            const mergeKey: `${typeof ONYXKEYS.COLLECTION.MERGE_TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.MERGE_TRANSACTION}${targetID}`;
+            const candidateTransaction = buildTransaction(sourceID, {
+                receipt: {source: blobUrl, localSource: null, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.OPEN},
+            });
+
+            await Onyx.set(sourceKey, candidateTransaction);
+            // Offline or manager merge populates eligibleTransactions before mergeTransaction.receipt is chosen.
+            await Onyx.merge(mergeKey, {
+                targetTransactionID: targetID,
+                eligibleTransactions: [candidateTransaction],
+            });
+
+            const response = buildTransactionSuccessResponse(sourceID, REMOTE_RECEIPT_1);
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: sourceID, receipt: file},
+            });
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect((await getOnyxValue(sourceKey))?.receipt?.source).toBe(REMOTE_RECEIPT_1);
+            expect((await getOnyxValue(mergeKey))?.receipt).toBeUndefined();
+            expect((await getOnyxValue(mergeKey))?.eligibleTransactions?.at(0)?.receipt?.source).toBe(blobUrl);
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
+
+        it('keeps the file alive while splitTransactionDraft still names the local URL during a split edit', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case5f-split-draft';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const transactionID = 'txSplitDraft';
+            const transactionKey: `${typeof ONYXKEYS.COLLECTION.TRANSACTION}${string}` = `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`;
+            const splitDraftKey: `${typeof ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT}${string}` = `${ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT}${transactionID}`;
+            // startSplitBill sets receipt.source without localSource; setDraftSplitTransaction deep-clones it into SPLIT_TRANSACTION_DRAFT.
+            const splitTransaction = buildTransaction(transactionID, {
+                reportID: CONST.REPORT.SPLIT_REPORT_ID,
+                amount: 0,
+                merchant: CONST.TRANSACTION.PARTIAL_TRANSACTION_MERCHANT,
+                receipt: {source: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCAN_READY},
+            });
+
+            await Onyx.set(transactionKey, splitTransaction);
+            await Onyx.set(splitDraftKey, splitTransaction);
+
+            const response = buildTransactionSuccessResponse(transactionID, REMOTE_RECEIPT_1);
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.START_SPLIT_BILL,
+                data: {transactionID, receipt: file},
+            });
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect((await getOnyxValue(transactionKey))?.receipt?.source).toBe(REMOTE_RECEIPT_1);
+            expect((await getOnyxValue(splitDraftKey))?.receipt?.source).toBe(blobUrl);
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
     });
 
     describe('6. Offline queueing and reconnect', () => {
