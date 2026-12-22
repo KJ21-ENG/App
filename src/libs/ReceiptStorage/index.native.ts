@@ -27,7 +27,7 @@ import {claimForRead} from './receiptUpgrades';
 // directory the device no longer has, even though iOS carried the file itself across.
 
 const SWEEP_IDLE_TIMEOUT_MS = 10000;
-const LOCAL_SOURCE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const LOCAL_SOURCE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 let hasLoadedApp = false;
 let allTransactions: OnyxCollection<Transaction> | null = null;

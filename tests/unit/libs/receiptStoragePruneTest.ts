@@ -1,3 +1,4 @@
+import DateUtils from '@libs/DateUtils';
 import readOnceOnyxValue from '@libs/readOnceOnyxValue';
 import type ReceiptStorageType from '@libs/ReceiptStorage/types';
 import releaseUploadedFiles from '@libs/releaseUploadedFiles';
@@ -13,6 +14,9 @@ import waitForBatchedUpdates from '../../utils/waitForBatchedUpdates';
 
 const FOLDER = '/var/mobile/Containers/Data/Application/AAAA-1111/Documents/Receipts-Upload';
 const REMOTE_URL = 'https://www.expensify.com/receipts/w_remote.jpg';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const OLD_INSERTED = DateUtils.getDBTime(Date.now() - 35 * DAY_MS);
+const YOUNG_INSERTED = DateUtils.getDBTime(Date.now() - 20 * DAY_MS);
 
 const mockExists = jest.fn<Promise<boolean>, [string]>();
 const mockUnlink = jest.fn<Promise<void>, [string]>();
@@ -75,8 +79,8 @@ function makeTransaction(transactionID: string, overrides: Partial<Transaction> 
         amount: 1200,
         currency: 'USD',
         merchant: 'Coffee Shop',
-        created: '2026-12-01',
-        inserted: '2026-12-01 10:00:00',
+        created: '2026-11-01',
+        inserted: OLD_INSERTED,
         comment: {},
         ...overrides,
     };
@@ -284,7 +288,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
     });
 
     describe('sweepLeftovers startup pass for expired scan localSource copies', () => {
-        it('clears localSource in Onyx before unlinking a synced scan receipt inserted more than 7 days ago, without listing the receipts folder', async () => {
+        it('clears localSource in Onyx before unlinking a synced scan receipt inserted more than 30 days ago, without listing the receipts folder', async () => {
             const events: string[] = [];
             let resolveMerge: () => void = () => {};
             const mergeDeferred = new Promise<void>((resolve) => {
@@ -294,7 +298,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
             await Onyx.set(
                 `${ONYXKEYS.COLLECTION.TRANSACTION}tx_old`,
                 makeTransaction('tx_old', {
-                    inserted: '2026-12-10 10:00:00',
+                    inserted: OLD_INSERTED,
                     receipt: {source: REMOTE_URL, localSource: uriFor('old_scan.jpg')},
                 }),
             );
@@ -329,12 +333,12 @@ describe('ReceiptStorage native ownership cleanup', () => {
         it('uses inserted time rather than expense created date, and keeps receipts missing inserted', async () => {
             await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_backdated`]: makeTransaction('tx_backdated', {
-                    created: '2026-11-01',
-                    inserted: '2026-12-21 18:00:00',
+                    created: '2026-09-01',
+                    inserted: YOUNG_INSERTED,
                     receipt: {source: REMOTE_URL, localSource: uriFor('backdated_paper.jpg')},
                 }),
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_no_inserted`]: makeTransaction('tx_no_inserted', {
-                    created: '2026-11-01',
+                    created: '2026-09-01',
                     inserted: undefined,
                     receipt: {source: REMOTE_URL, localSource: uriFor('missing_inserted.jpg')},
                 }),
@@ -346,25 +350,25 @@ describe('ReceiptStorage native ownership cleanup', () => {
             expect(mockUnlink).not.toHaveBeenCalled();
         });
 
-        it('keeps synced scan receipts younger than 7 days, errored, queued, or still local', async () => {
+        it('keeps synced scan receipts younger than 30 days, errored, queued, or still local', async () => {
             mockGetAllIncludingOngoing.mockReturnValue([{command: 'RequestMoney', data: {receipt: {source: uriFor('queued_old.jpg')}}} as AnyRequest]);
 
             await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_young`]: makeTransaction('tx_young', {
-                    inserted: '2026-12-19 10:00:00',
+                    inserted: YOUNG_INSERTED,
                     receipt: {source: REMOTE_URL, localSource: uriFor('young_scan.jpg')},
                 }),
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_err`]: makeTransaction('tx_err', {
-                    inserted: '2026-12-01 10:00:00',
+                    inserted: OLD_INSERTED,
                     receipt: {source: REMOTE_URL, localSource: uriFor('err_scan.jpg')},
                     errors: {error1: {error: CONST.IOU.RECEIPT_ERROR, source: uriFor('err_scan.jpg'), filename: 'err_scan.jpg'}},
                 }),
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_local`]: makeTransaction('tx_local', {
-                    inserted: '2026-12-01 10:00:00',
+                    inserted: OLD_INSERTED,
                     receipt: {source: uriFor('unsynced_old.jpg'), localSource: uriFor('unsynced_old.jpg')},
                 }),
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_queued`]: makeTransaction('tx_queued', {
-                    inserted: '2026-12-01 10:00:00',
+                    inserted: OLD_INSERTED,
                     receipt: {source: REMOTE_URL, localSource: uriFor('queued_old.jpg')},
                 }),
             });
@@ -383,7 +387,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
             const expiredFiles = 100;
             for (let i = 0; i < totalTransactions; i++) {
                 batch[`${ONYXKEYS.COLLECTION.TRANSACTION}tx_${i}`] = makeTransaction(`tx_${i}`, {
-                    inserted: i < expiredFiles ? '2026-12-01 10:00:00' : '2026-12-20 10:00:00',
+                    inserted: i < expiredFiles ? OLD_INSERTED : YOUNG_INSERTED,
                     receipt: i < expiredFiles ? {source: REMOTE_URL, localSource: uriFor(`batch_${i}.jpg`)} : {source: REMOTE_URL},
                 });
             }
@@ -402,7 +406,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
             await Onyx.set(
                 `${ONYXKEYS.COLLECTION.TRANSACTION}tx_deferred`,
                 makeTransaction('tx_deferred', {
-                    inserted: '2026-12-01 10:00:00',
+                    inserted: OLD_INSERTED,
                     receipt: {source: REMOTE_URL, localSource: uriFor('deferred_scan.jpg')},
                 }),
             );
@@ -431,7 +435,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
             await Onyx.set(
                 `${ONYXKEYS.COLLECTION.TRANSACTION}tx_old`,
                 makeTransaction('tx_old', {
-                    inserted: '2026-12-01 10:00:00',
+                    inserted: OLD_INSERTED,
                     receipt: {source: REMOTE_URL, localSource: uriFor('old_scan.jpg')},
                 }),
             );
@@ -445,11 +449,11 @@ describe('ReceiptStorage native ownership cleanup', () => {
         it('still clears localSource and continues other files if one unlink fails', async () => {
             await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_a`]: makeTransaction('tx_a', {
-                    inserted: '2026-12-01 10:00:00',
+                    inserted: OLD_INSERTED,
                     receipt: {source: REMOTE_URL, localSource: uriFor('a_old.jpg')},
                 }),
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_b`]: makeTransaction('tx_b', {
-                    inserted: '2026-12-01 10:00:00',
+                    inserted: OLD_INSERTED,
                     receipt: {source: REMOTE_URL, localSource: uriFor('b_old.jpg')},
                 }),
             });
