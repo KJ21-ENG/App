@@ -45,16 +45,19 @@ jest.mock('@libs/ReceiptStorage/durableFolder', () => ({
 }));
 
 jest.mock('@userActions/PersistedRequests', () => ({
+    ...jest.requireActual<Record<string, unknown>>('@userActions/PersistedRequests'),
     getAllIncludingOngoing: () => mockGetAllIncludingOngoing(),
 }));
 
 jest.mock('@libs/actions/QueuedOnyxUpdates', () => ({
+    ...jest.requireActual<Record<string, unknown>>('@libs/actions/QueuedOnyxUpdates'),
     getCurrentFlushPromise: () => mockGetCurrentFlushPromise(),
 }));
 
 jest.mock('@libs/ReceiptStorage', () => ({
     __esModule: true,
     default: {
+        ...jest.requireActual<{default: Record<string, unknown>}>('@libs/ReceiptStorage').default,
         markUploaded: (source: string) => mockMarkUploaded(source),
     },
 }));
