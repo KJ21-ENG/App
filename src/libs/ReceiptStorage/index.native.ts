@@ -330,9 +330,10 @@ function buildReferenceCounts(): Map<string, number> {
 function isReferencedAnywhere(durableName: string): boolean {
     let found = false;
     visitAllSources((value) => {
-        if (!found && getLocalDurableName(value) === durableName) {
-            found = true;
+        if (found || getLocalDurableName(value) !== durableName) {
+            return;
         }
+        found = true;
     });
     return found;
 }

@@ -22,7 +22,7 @@ const mockGetCurrentFlushPromise = jest.fn<Promise<void>, []>();
 const mockMarkUploaded = jest.fn<void, [string]>();
 
 const actualDurableFolder: {toDurableName: (storedPath: string) => string | undefined} = jest.requireActual('@libs/ReceiptStorage/durableFolder');
-const spyToDurableName = jest.fn((storedPath: string) => actualDurableFolder.toDurableName(storedPath));
+const mockToDurableName = jest.fn((storedPath: string) => actualDurableFolder.toDurableName(storedPath));
 
 jest.mock('react-native-fs', () => ({
     exists: (path: string) => mockExists(path),
@@ -41,7 +41,7 @@ jest.mock('@libs/getReceiptsUploadFolderPath', () => ({
 jest.mock('@libs/ReceiptStorage/durableFolder', () => ({
     __esModule: true,
     ...jest.requireActual<Record<string, unknown>>('@libs/ReceiptStorage/durableFolder'),
-    toDurableName: (storedPath: string) => spyToDurableName(storedPath),
+    toDurableName: (storedPath: string) => mockToDurableName(storedPath),
 }));
 
 jest.mock('@userActions/PersistedRequests', () => ({
@@ -81,10 +81,10 @@ function makeTransaction(transactionID: string, overrides: Partial<Transaction> 
 
 async function runStartupSweep() {
     const originalRequestIdleCallback = global.requestIdleCallback;
-    global.requestIdleCallback = ((callback: IdleRequestCallback) => {
+    global.requestIdleCallback = (callback: IdleRequestCallback) => {
         callback({didTimeout: false, timeRemaining: () => 50});
         return 0;
-    }) as typeof requestIdleCallback;
+    };
     try {
         await NativeReceiptStorage.sweepLeftovers();
     } finally {
@@ -116,18 +116,19 @@ describe('ReceiptStorage native ownership cleanup', () => {
 
     describe('releaseUploadedFiles', () => {
         it('extracts native plain file and receipt objects where instanceof File is false', async () => {
+            const additionalFileKey = 'file_1';
             releaseUploadedFiles(
                 {
                     command: 'AddAttachment',
                     data: {
-                        reportActionID: 'action_1',
+                        reportActionID: 'action1',
                         file: {uri: uriFor('photo_1.jpg'), name: 'photo.jpg', type: 'image/jpeg'},
-                        file_1: {uri: uriFor('photo_2.jpg'), source: uriFor('photo_2.jpg')},
+                        [additionalFileKey]: {uri: uriFor('photo_2.jpg'), source: uriFor('photo_2.jpg')},
                         bundled: {source: 42},
                     },
                 } as AnyRequest,
                 {
-                    onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.REPORT_ACTIONS}r1`, value: {action_1: {reportActionID: 'action_1'}}}],
+                    onyxData: [{onyxMethod: Onyx.METHOD.MERGE, key: `${ONYXKEYS.COLLECTION.REPORT_ACTIONS}r1`, value: {action1: {reportActionID: 'action1'}}}],
                 },
             );
 
@@ -212,11 +213,11 @@ describe('ReceiptStorage native ownership cleanup', () => {
         });
 
         it('keeps a file when HTTP 200 leaves a ReceiptError or a local receipt.source on the transaction', async () => {
-            await Onyx.multiSet({
+            await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_err`]: makeTransaction('tx_err', {
                     receipt: {source: REMOTE_URL},
                     errors: {
-                        '1': {error: CONST.IOU.RECEIPT_ERROR, source: uriFor('failed_retry.jpg'), filename: 'failed_retry.jpg'},
+                        error1: {error: CONST.IOU.RECEIPT_ERROR, source: uriFor('failed_retry.jpg'), filename: 'failed_retry.jpg'},
                     },
                 }),
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_local`]: makeTransaction('tx_local', {
@@ -233,7 +234,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
         });
 
         it('keeps files referenced by a single-page or multi-page receipt draft', async () => {
-            await Onyx.multiSet({
+            await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION_DRAFT, {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION_DRAFT}draft_1`]: makeTransaction('draft_1', {
                     receipt: {source: uriFor('draft_single.jpg')},
                 }),
@@ -323,7 +324,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
         });
 
         it('uses inserted time rather than expense created date, and keeps receipts missing inserted', async () => {
-            await Onyx.multiSet({
+            await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_backdated`]: makeTransaction('tx_backdated', {
                     created: '2026-11-01',
                     inserted: '2026-12-21 18:00:00',
@@ -345,7 +346,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
         it('keeps synced scan receipts younger than 7 days, errored, queued, or still local', async () => {
             mockGetAllIncludingOngoing.mockReturnValue([{command: 'RequestMoney', data: {receipt: {source: uriFor('queued_old.jpg')}}} as AnyRequest]);
 
-            await Onyx.multiSet({
+            await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_young`]: makeTransaction('tx_young', {
                     inserted: '2026-12-19 10:00:00',
                     receipt: {source: REMOTE_URL, localSource: uriFor('young_scan.jpg')},
@@ -353,7 +354,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_err`]: makeTransaction('tx_err', {
                     inserted: '2026-12-01 10:00:00',
                     receipt: {source: REMOTE_URL, localSource: uriFor('err_scan.jpg')},
-                    errors: {'1': {error: CONST.IOU.RECEIPT_ERROR, source: uriFor('err_scan.jpg'), filename: 'err_scan.jpg'}},
+                    errors: {error1: {error: CONST.IOU.RECEIPT_ERROR, source: uriFor('err_scan.jpg'), filename: 'err_scan.jpg'}},
                 }),
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_local`]: makeTransaction('tx_local', {
                     inserted: '2026-12-01 10:00:00',
@@ -383,15 +384,15 @@ describe('ReceiptStorage native ownership cleanup', () => {
                     receipt: i < expiredFiles ? {source: REMOTE_URL, localSource: uriFor(`batch_${i}.jpg`)} : {source: REMOTE_URL},
                 });
             }
-            await Onyx.multiSet(batch);
+            await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, batch);
             await waitForBatchedUpdates();
 
-            spyToDurableName.mockClear();
+            mockToDurableName.mockClear();
             await runStartupSweep();
 
             expect(mockUnlink).toHaveBeenCalledTimes(expiredFiles);
             // 100 lookups during candidate collection + 100 during single-pass count map = 200 (vs 50,000+ quadratic)
-            expect(spyToDurableName.mock.calls.length).toBeLessThanOrEqual(expiredFiles * 3);
+            expect(mockToDurableName.mock.calls.length).toBeLessThanOrEqual(expiredFiles * 3);
         });
 
         it('defers pruning when the store is not loaded yet and runs once HAS_LOADED_APP hydrates', async () => {
@@ -406,10 +407,10 @@ describe('ReceiptStorage native ownership cleanup', () => {
             await waitForBatchedUpdates();
 
             const originalRequestIdleCallback = global.requestIdleCallback;
-            global.requestIdleCallback = ((callback: IdleRequestCallback) => {
+            global.requestIdleCallback = (callback: IdleRequestCallback) => {
                 callback({didTimeout: false, timeRemaining: () => 50});
                 return 0;
-            }) as typeof requestIdleCallback;
+            };
 
             try {
                 await NativeReceiptStorage.sweepLeftovers();
@@ -439,7 +440,7 @@ describe('ReceiptStorage native ownership cleanup', () => {
         });
 
         it('still clears localSource and continues other files if one unlink fails', async () => {
-            await Onyx.multiSet({
+            await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
                 [`${ONYXKEYS.COLLECTION.TRANSACTION}tx_a`]: makeTransaction('tx_a', {
                     inserted: '2026-12-01 10:00:00',
                     receipt: {source: REMOTE_URL, localSource: uriFor('a_old.jpg')},
