@@ -534,6 +534,20 @@ function process(): Promise<void> {
             }
 
             sequentialQueueRequestThrottle.clear();
+            const remainingRequests = getAllPersistedRequests();
+            const shouldFlushAfterOpenReport =
+                requestToProcess.command === WRITE_COMMANDS.OPEN_REPORT &&
+                response?.jsonCode === CONST.JSON_CODE.SUCCESS &&
+                !response.shouldPauseQueue &&
+                !isQueuePaused &&
+                deferredWriteClaims === 0 &&
+                !isEmpty() &&
+                remainingRequests.length > 0 &&
+                remainingRequests.every((request) => request.command === WRITE_COMMANDS.RECONNECT_APP);
+            if (shouldFlushAfterOpenReport) {
+                Log.info('[SequentialQueue] Flushing queued Onyx updates after OpenReport while only ReconnectApp remains');
+                return (flushOnyxUpdatesQueue() ?? Promise.resolve()).catch(() => {}).then(() => process());
+            }
             Log.info('[SequentialQueue] Continuing to process next request');
             return process();
         })
