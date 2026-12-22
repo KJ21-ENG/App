@@ -1,0 +1,636 @@
+import {cleanup, render, screen} from '@testing-library/react-native';
+
+import type {ReceiptImageProps} from '@components/ReceiptImage';
+import ReportActionItemImage from '@components/ReportActionItem/ReportActionItemImage';
+
+import {clear as clearPersistedRequests, getLength as getPersistedRequestsLength} from '@libs/actions/PersistedRequests';
+import * as QueuedOnyxUpdates from '@libs/actions/QueuedOnyxUpdates';
+import {WRITE_COMMANDS} from '@libs/API/types';
+import * as SequentialQueue from '@libs/Network/SequentialQueue';
+import * as NetworkState from '@libs/NetworkState';
+import ReceiptStorage from '@libs/ReceiptStorage';
+import {getThumbnailAndImageURIs} from '@libs/ReceiptUtils';
+import releaseUploadedFiles from '@libs/releaseUploadedFiles';
+import * as RequestModule from '@libs/Request';
+
+import CONST from '@src/CONST';
+import ONYXKEYS from '@src/ONYXKEYS';
+import type {Transaction} from '@src/types/onyx';
+import type {AnyRequest} from '@src/types/onyx/Request';
+import type Response from '@src/types/onyx/Response';
+
+import type {ComponentType, ReactNode} from 'react';
+import type {ImageProps} from 'react-native';
+import type {OnyxKey} from 'react-native-onyx';
+
+import React from 'react';
+import Onyx from 'react-native-onyx';
+
+import getOnyxValue from '../../utils/getOnyxValue';
+import waitForBatchedUpdates from '../../utils/waitForBatchedUpdates';
+
+jest.mock('@libs/ActiveClientManager', () => ({
+    isClientTheLeader: jest.fn(() => true),
+    isReady: jest.fn(() => Promise.resolve()),
+    init: jest.fn(),
+    getLogTab: jest.fn(),
+}));
+
+jest.mock('@hooks/useNetwork', () => jest.fn(() => ({isOffline: false})));
+jest.mock('@hooks/useThemeStyles', () => jest.fn(() => ({})));
+jest.mock('@hooks/useLocalize', () => jest.fn(() => ({translate: (key: string) => key})));
+jest.mock('@hooks/useLazyAsset', () => ({useMemoizedLazyExpensifyIcons: jest.fn(() => ({}))}));
+jest.mock('@components/ShowContextMenuContext', () => ({useShowContextMenuState: jest.fn(() => ({}))}));
+jest.mock('@components/ReportActionItem/ReceiptPDFOverlay', () => () => null);
+jest.mock('@components/ReportActionItem/deferReceiptNavigation', () => ({__esModule: true, default: (callback: () => void) => callback()}));
+
+jest.mock('@components/ConfirmedRoute', () => {
+    const {Text: MockText} = jest.requireActual<{Text: ComponentType<{children: ReactNode}>}>('react-native');
+    return () => <MockText>confirmed-route</MockText>;
+});
+
+jest.mock('@components/ReceiptImage', () => {
+    const {Image: MockImage} = jest.requireActual<{Image: ComponentType<ImageProps>}>('react-native');
+    return ({source, onLoadFailure}: ReceiptImageProps) => (
+        <MockImage
+            testID="receipt-image"
+            source={typeof source === 'string' ? {uri: source} : source}
+            onError={onLoadFailure}
+        />
+    );
+});
+
+const REMOTE_RECEIPT_1 = 'https://www.expensify.com/receipts/w_web_test_1.jpg';
+const REMOTE_RECEIPT_2 = 'https://www.expensify.com/receipts/w_web_test_2.jpg';
+
+function createBlobFile(uri: string, source?: string): File {
+    const file = new File(['receipt-bytes'], 'receipt.jpg', {type: 'image/jpeg'});
+    return Object.assign(file, source ? {uri, source} : {uri});
+}
+
+function buildTransaction(transactionID: string, overrides: Partial<Transaction> = {}): Transaction {
+    return {
+        transactionID,
+        reportID: 'report1',
+        amount: 1200,
+        currency: CONST.CURRENCY.USD,
+        created: '2026-12-22',
+        merchant: 'Coffee Shop',
+        receipt: {
+            source: REMOTE_RECEIPT_1,
+            filename: 'receipt.jpg',
+            state: CONST.IOU.RECEIPT_STATE.SCANREADY,
+        },
+        ...overrides,
+    };
+}
+
+function renderReceiptImage(transaction: Transaction) {
+    const receiptURIs = getThumbnailAndImageURIs(transaction);
+    return render(
+        <ReportActionItemImage
+            {...receiptURIs}
+            transaction={transaction}
+            shouldUseThumbnailImage
+        />,
+    );
+}
+
+function buildTransactionSuccessResponse(transactionID: string, remoteSource: string): Response<OnyxKey> {
+    return {
+        jsonCode: CONST.JSON_CODE.SUCCESS,
+        onyxData: [
+            {
+                onyxMethod: Onyx.METHOD.MERGE,
+                key: `${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`,
+                value: {
+                    receipt: {
+                        source: remoteSource,
+                        filename: 'receipt.jpg',
+                    },
+                },
+            },
+        ],
+    };
+}
+
+const flushMicrotasks = async () => {
+    await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+    });
+    await Promise.resolve();
+};
+
+describe('web releaseUploadedFiles and ReceiptStorage', () => {
+    let revokeObjectURLSpy: jest.SpyInstance<void, [string]>;
+
+    beforeAll(() => {
+        Onyx.init({keys: ONYXKEYS});
+    });
+
+    beforeEach(async () => {
+        revokeObjectURLSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+        NetworkState.setForceOffline(false);
+        SequentialQueue.resetQueue();
+        await clearPersistedRequests();
+        await Onyx.clear();
+        await SequentialQueue.clearQueueFlushedData();
+        await QueuedOnyxUpdates.flushQueue();
+        await waitForBatchedUpdates();
+    });
+
+    afterEach(() => {
+        cleanup();
+        jest.restoreAllMocks();
+        SequentialQueue.resetQueue();
+        NetworkState.setForceOffline(false);
+    });
+
+    describe('1. SequentialQueue upload gating', () => {
+        it('releases the object URL after a successful transaction upload whose response carries the server copy', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case1-tx-success';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const response = buildTransactionSuccessResponse('tx1', REMOTE_RECEIPT_1);
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            const uploadRequest: AnyRequest = {
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: 'tx1', receipt: file},
+            };
+
+            await SequentialQueue.push(uploadRequest);
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+            expect(ReceiptStorage.resolve(blobUrl)).toBeUndefined();
+        });
+
+        it('releases the object URL after a successful chat attachment upload whose response carries the reportAction', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case1-chat-success';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const response: Response<OnyxKey> = {
+                jsonCode: CONST.JSON_CODE.SUCCESS,
+                onyxData: [
+                    {
+                        onyxMethod: Onyx.METHOD.MERGE,
+                        key: `${ONYXKEYS.COLLECTION.REPORT_ACTIONS}report1`,
+                        value: {
+                            action1: {
+                                reportActionID: 'action1',
+                            },
+                        },
+                    },
+                ],
+            };
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            const uploadRequest: AnyRequest = {
+                command: WRITE_COMMANDS.ADD_ATTACHMENT,
+                data: {reportActionID: 'action1', file},
+            };
+
+            await SequentialQueue.push(uploadRequest);
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+        });
+
+        it('does not release the object URL on a failed server response', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case1-failed-400';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const failedResponse: Response<OnyxKey> = {
+                jsonCode: 400,
+                onyxData: buildTransactionSuccessResponse('txFailed', REMOTE_RECEIPT_1).onyxData,
+            };
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(failedResponse.onyxData ?? []);
+                return failedResponse;
+            });
+
+            const uploadRequest: AnyRequest = {
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: 'txFailed', receipt: file},
+            };
+
+            await SequentialQueue.push(uploadRequest);
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
+
+        it('does not release the object URL on a 200 response that lacks a server copy', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case1-no-server-copy';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const noCopyResponse: Response<OnyxKey> = {
+                jsonCode: CONST.JSON_CODE.SUCCESS,
+                onyxData: [
+                    {
+                        onyxMethod: Onyx.METHOD.MERGE,
+                        key: `${ONYXKEYS.COLLECTION.TRANSACTION}txNoCopy`,
+                        value: {
+                            errors: {
+                                uploadError: 'Receipt could not be saved',
+                            },
+                        },
+                    },
+                ],
+            };
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(noCopyResponse.onyxData ?? []);
+                return noCopyResponse;
+            });
+
+            const uploadRequest: AnyRequest = {
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: 'txNoCopy', receipt: file},
+            };
+
+            await SequentialQueue.push(uploadRequest);
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
+
+        it('does not release the object URL while shouldPauseQueue is set on the response', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case1-paused-queue';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const pausedResponse: Response<OnyxKey> = {
+                ...buildTransactionSuccessResponse('txPaused', REMOTE_RECEIPT_1),
+                shouldPauseQueue: true,
+            };
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockResolvedValue(pausedResponse);
+
+            const uploadRequest: AnyRequest = {
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: 'txPaused', receipt: file},
+            };
+
+            await SequentialQueue.push(uploadRequest);
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(SequentialQueue.isPaused()).toBe(true);
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
+    });
+
+    describe('2. QueuedOnyxUpdates flush ordering and failure', () => {
+        it('releases only after the queued Onyx updates have been applied', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case2-deferred-flush';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const response = buildTransactionSuccessResponse('txDeferred', REMOTE_RECEIPT_1);
+            await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+
+            releaseUploadedFiles({command: WRITE_COMMANDS.REQUEST_MONEY, data: {transactionID: 'txDeferred', receipt: file}}, response);
+            await flushMicrotasks();
+
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+
+            await QueuedOnyxUpdates.flushQueue();
+            await flushMicrotasks();
+
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+            expect(ReceiptStorage.resolve(blobUrl)).toBeUndefined();
+        });
+
+        it('does not release at all if applying the queued Onyx updates fails', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case2-flush-fails';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const response = buildTransactionSuccessResponse('txFlushFail', REMOTE_RECEIPT_1);
+            await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+
+            const updateSpy = jest.spyOn(Onyx, 'update').mockRejectedValueOnce(new Error('Onyx write failed'));
+
+            releaseUploadedFiles({command: WRITE_COMMANDS.REQUEST_MONEY, data: {transactionID: 'txFlushFail', receipt: file}}, response);
+
+            await expect(QueuedOnyxUpdates.flushQueue()).rejects.toThrow('Onyx write failed');
+            await flushMicrotasks();
+            updateSpy.mockRestore();
+
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
+    });
+
+    describe('3. Ref-counted holds across mounted receipt images', () => {
+        it('does not release while one of two mounted receipt images still shows it, and releases when the last unmounts', () => {
+            const blobUrl = 'blob:https://new.expensify.com/case3-two-views';
+            ReceiptStorage.retain(blobUrl);
+
+            const transaction = buildTransaction('txTwoViews', {
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+            });
+
+            const firstView = renderReceiptImage(transaction);
+            const secondView = renderReceiptImage(transaction);
+
+            expect(screen.getAllByTestId('receipt-image')).toHaveLength(2);
+            for (const image of screen.getAllByTestId('receipt-image')) {
+                expect(image).toHaveProp('source', {uri: blobUrl});
+            }
+
+            ReceiptStorage.markUploaded(blobUrl);
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+
+            firstView.unmount();
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+
+            secondView.unmount();
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+            expect(ReceiptStorage.resolve(blobUrl)).toBeUndefined();
+        });
+    });
+
+    describe('4. Mounting before retain and after markUploaded', () => {
+        it('does not revoke the local URL while a receipt image mounted before retain is displaying it', () => {
+            const blobUrl = 'blob:https://new.expensify.com/case4-mounted-before-retain';
+            const transaction = buildTransaction('txBeforeRetain', {
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+            });
+
+            // Mounted before the source is known to the session.
+            const view = renderReceiptImage(transaction);
+
+            // Source becomes known to the session and the mounted view re-renders with the same localSource.
+            ReceiptStorage.retain(blobUrl);
+            const updatedTransaction = {...transaction, amount: 2500};
+            view.rerender(
+                <ReportActionItemImage
+                    {...getThumbnailAndImageURIs(updatedTransaction)}
+                    transaction={updatedTransaction}
+                    shouldUseThumbnailImage
+                />,
+            );
+            expect(screen.getByTestId('receipt-image')).toHaveProp('source', {uri: blobUrl});
+
+            // Upload finishes while this mounted image is actively displaying the local blob URL.
+            ReceiptStorage.markUploaded(blobUrl);
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+
+            // Releasing only after unmount avoids leaving a dead picture on screen.
+            view.unmount();
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+        });
+
+        it('falls back to the server receipt when a receipt image mounts after markUploaded already revoked the local copy', () => {
+            const blobUrl = 'blob:https://new.expensify.com/case4-mounted-after-revoked';
+            ReceiptStorage.retain(blobUrl);
+            ReceiptStorage.markUploaded(blobUrl);
+
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+
+            const transaction = buildTransaction('txAfterRevoke', {
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+            });
+            renderReceiptImage(transaction);
+
+            expect(screen.getByTestId('receipt-image')).toHaveProp('source', {uri: `${REMOTE_RECEIPT_1}.1024.jpg`});
+        });
+
+        it('keeps the local copy alive when a second receipt image mounts after markUploaded while the first is still shown', () => {
+            const blobUrl = 'blob:https://new.expensify.com/case4-second-mounts-after-mark';
+            ReceiptStorage.retain(blobUrl);
+
+            const transaction = buildTransaction('txAfterMarkHeld', {
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+            });
+
+            const firstView = renderReceiptImage(transaction);
+            ReceiptStorage.markUploaded(blobUrl);
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+
+            const secondView = renderReceiptImage(transaction);
+            expect(screen.getAllByTestId('receipt-image').at(1)).toHaveProp('source', {uri: blobUrl});
+
+            firstView.unmount();
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+
+            secondView.unmount();
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+        });
+
+        it('does not hand back an already-revoked URL if retain is called again after markUploaded', () => {
+            const blobUrl = 'blob:https://new.expensify.com/case4-retain-after-revoke';
+            ReceiptStorage.retain(blobUrl);
+            ReceiptStorage.markUploaded(blobUrl);
+
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+
+            // Reusing a File carrying its previously revoked file.uri must not resurrect a dead blob URL.
+            ReceiptStorage.retain(blobUrl);
+
+            const transaction = buildTransaction('txReRetained', {
+                receipt: {source: REMOTE_RECEIPT_1, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+            });
+            renderReceiptImage(transaction);
+
+            expect(ReceiptStorage.resolve(blobUrl)).toBeUndefined();
+            expect(screen.getByTestId('receipt-image')).toHaveProp('source', {uri: `${REMOTE_RECEIPT_1}.1024.jpg`});
+        });
+    });
+
+    describe('5. Shared file across two expenses or a second queued request', () => {
+        it('keeps the file readable while a second queued request referencing the same file is still pending', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case5-second-request-pending';
+            const sharedFile = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            let resolveSecondRequest: (response: Response<OnyxKey>) => void = () => {};
+            const secondRequestStarted = new Promise<void>((resolve) => {
+                let callCount = 0;
+                jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(() => {
+                    callCount += 1;
+                    if (callCount === 1) {
+                        return Promise.resolve(buildTransactionSuccessResponse('txSharedQueue1', REMOTE_RECEIPT_1));
+                    }
+                    resolve();
+                    return new Promise<Response<OnyxKey>>((settle) => {
+                        resolveSecondRequest = settle;
+                    });
+                });
+            });
+
+            SequentialQueue.pause();
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.TRACK_EXPENSE,
+                data: {transactionID: 'txSharedQueue1', receipt: sharedFile},
+            });
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: 'txSharedQueue2', receipt: sharedFile},
+            });
+            SequentialQueue.unpause();
+
+            await secondRequestStarted;
+            await flushMicrotasks();
+
+            // Request 1 succeeded, but Request 2 is still in flight with the same file.
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+
+            resolveSecondRequest(buildTransactionSuccessResponse('txSharedQueue2', REMOTE_RECEIPT_2));
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+        });
+
+        it('keeps the file readable when the first queued request succeeds and the second queued request fails', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case5-second-request-fails';
+            const sharedFile = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            let callCount = 0;
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                callCount += 1;
+                if (callCount === 1) {
+                    const response = buildTransactionSuccessResponse('txSharedFail1', REMOTE_RECEIPT_1);
+                    await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                    return response;
+                }
+                return {jsonCode: 400};
+            });
+
+            SequentialQueue.pause();
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.TRACK_EXPENSE,
+                data: {transactionID: 'txSharedFail1', receipt: sharedFile},
+            });
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: 'txSharedFail2', receipt: sharedFile},
+            });
+            SequentialQueue.unpause();
+
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            // Request 2 never received a server copy, so the shared local file must stay readable for it.
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
+
+        it('keeps the file readable when one of two expenses sharing the file uploads while the second still only has the local copy', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case5-two-expenses';
+            const sharedFile = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const txKey1 = `${ONYXKEYS.COLLECTION.TRANSACTION}txExp1`;
+            const txKey2 = `${ONYXKEYS.COLLECTION.TRANSACTION}txExp2`;
+            await Onyx.mergeCollection(ONYXKEYS.COLLECTION.TRANSACTION, {
+                [txKey1]: buildTransaction('txExp1', {
+                    receipt: {source: blobUrl, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+                }),
+                [txKey2]: buildTransaction('txExp2', {
+                    receipt: {source: blobUrl, localSource: blobUrl, filename: 'receipt.jpg', state: CONST.IOU.RECEIPT_STATE.SCANREADY},
+                }),
+            });
+
+            const response = buildTransactionSuccessResponse('txExp1', REMOTE_RECEIPT_1);
+            jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: 'txExp1', receipt: sharedFile},
+            });
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            // txExp2 has not uploaded yet and has no remote URL, so the shared file must stay readable.
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+        });
+    });
+
+    describe('6. Offline queueing and reconnect', () => {
+        it('keeps the object URL while queued offline and releases it after reconnecting and uploading', async () => {
+            const blobUrl = 'blob:https://new.expensify.com/case6-offline-reconnect';
+            const file = createBlobFile(blobUrl);
+            ReceiptStorage.retain(blobUrl);
+
+            const response = buildTransactionSuccessResponse('txOffline', REMOTE_RECEIPT_1);
+            const processSpy = jest.spyOn(RequestModule, 'processWithMiddleware').mockImplementation(async () => {
+                await QueuedOnyxUpdates.queueOnyxUpdates(response.onyxData ?? []);
+                return response;
+            });
+
+            NetworkState.setForceOffline(true);
+
+            await SequentialQueue.push({
+                command: WRITE_COMMANDS.REQUEST_MONEY,
+                data: {transactionID: 'txOffline', receipt: file},
+            });
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(getPersistedRequestsLength()).toBe(1);
+            expect(processSpy).not.toHaveBeenCalled();
+            expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+            expect(ReceiptStorage.resolve(blobUrl)).toBe(blobUrl);
+
+            NetworkState.setForceOffline(false);
+            SequentialQueue.flush();
+
+            await SequentialQueue.waitForIdle();
+            await waitForBatchedUpdates();
+            await flushMicrotasks();
+
+            expect(processSpy).toHaveBeenCalledTimes(1);
+            expect(getPersistedRequestsLength()).toBe(0);
+            expect((await getOnyxValue(`${ONYXKEYS.COLLECTION.TRANSACTION}txOffline`))?.receipt?.source).toBe(REMOTE_RECEIPT_1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURLSpy).toHaveBeenCalledWith(blobUrl);
+            expect(ReceiptStorage.resolve(blobUrl)).toBeUndefined();
+        });
+    });
+});
