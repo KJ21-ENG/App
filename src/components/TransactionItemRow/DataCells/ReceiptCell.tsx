@@ -78,8 +78,8 @@ function ReceiptCell({
     const {thumbnailUri: localThumbnail} = useLocalReceiptThumbnail(isLocalReceipt ? localImageUri : undefined, isLocalReceipt);
     const source = isLocalReceipt ? (localThumbnail ?? '') : tryResolveUrlFromApiRoot(serverThumbnail ?? receiptURIs.image ?? '');
 
-    // Use full size receipt image for the hovered preview
-    const previewImageURI = Str.isImage(filename) ? receiptURIs.image : receiptURIs.thumbnail;
+    // The hovered preview is 380px wide, so the 1024px thumbnail is enough. A receipt that hasn't been uploaded yet only has its local file.
+    const previewImageURI = receiptURIs.isLocalFile && Str.isImage(filename) ? receiptURIs.image : receiptURIs.thumbnail;
     const previewSource = tryResolveUrlFromApiRoot(previewImageURI ?? '');
 
     return (
@@ -120,6 +120,7 @@ function ReceiptCell({
             {shouldMountPreview && (
                 <ReceiptPreview
                     source={previewSource}
+                    placeholderSource={source}
                     hovered={hovered && shouldShowPreview}
                     isEReceipt={!!isEReceipt}
                     transactionItem={transactionItem}
