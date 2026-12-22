@@ -585,8 +585,8 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
             expect(ReceiptStorage.resolve(blobUrl)).toBeUndefined();
         });
 
-        it('keeps the first receipt alive when a queued ReplaceReceipt fails and its failureData restores the first receipt in the same flush (3b)', async () => {
-            const firstBlobUrl = 'blob:https://new.expensify.com/case5b-first-scan';
+        it('keeps the first receipt alive when a queued ReplaceReceipt on a manual expense fails and restores the first receipt in the same flush (3b)', async () => {
+            const firstBlobUrl = 'blob:https://new.expensify.com/case5b-first-manual';
             const secondBlobUrl = 'blob:https://new.expensify.com/case5b-replacement-refused';
             const firstFile = createBlobFile(firstBlobUrl);
             const secondFile = createBlobFile(secondBlobUrl);
@@ -609,7 +609,7 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
                     await QueuedOnyxUpdates.queueOnyxUpdates(firstResponse.onyxData ?? []);
                     return firstResponse;
                 }
-                // ReplaceReceipt fails and its failureData restores oldReceipt (firstBlobUrl) on the same transaction in the same flush.
+                // ReplaceReceipt returns 402 and its failureData restores oldReceipt (firstBlobUrl, no localSource) on the same transaction in the same flush.
                 await QueuedOnyxUpdates.queueOnyxUpdates([
                     {
                         onyxMethod: Onyx.METHOD.MERGE,
@@ -617,9 +617,8 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
                         value: {
                             receipt: {
                                 source: firstBlobUrl,
-                                localSource: firstBlobUrl,
                                 filename: 'receipt.jpg',
-                                state: CONST.IOU.RECEIPT_STATE.SCAN_READY,
+                                state: CONST.IOU.RECEIPT_STATE.OPEN,
                             },
                             errors: {
                                 replaceError: 'Replace receipt failed',
@@ -627,12 +626,12 @@ describe('web releaseUploadedFiles and ReceiptStorage', () => {
                         },
                     },
                 ]);
-                return {jsonCode: 400};
+                return {jsonCode: 402};
             });
 
             SequentialQueue.pause();
             await SequentialQueue.push({
-                command: WRITE_COMMANDS.TRACK_EXPENSE,
+                command: WRITE_COMMANDS.REQUEST_MONEY,
                 data: {transactionID, receipt: firstFile},
             });
             await SequentialQueue.push({
