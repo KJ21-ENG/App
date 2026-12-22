@@ -1,0 +1,13 @@
+diff --git a/node_modules/react-native-pager-view/android/build.gradle b/node_modules/react-native-pager-view/android/build.gradle
+index 97b626c..1ae26cb 100644
+--- a/node_modules/react-native-pager-view/android/build.gradle
++++ b/node_modules/react-native-pager-view/android/build.gradle
+@@ -1,7 +1,7 @@
+ buildscript {
+   ext.PagerView = [
+     kotlinVersion: "2.0.21",
+-    composeVersion: "1.7.8",
++    composeVersion: "1.8.3",
+     lifecycleVersion: "2.6.1",
+     minSdkVersion: 24,
+     compileSdkVersion: 36
