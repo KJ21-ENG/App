@@ -49,7 +49,9 @@ function SearchAdvancedFiltersProvider({children}: SearchAdvancedFiltersProvider
     const [values, setValues] = useState<Partial<SearchAdvancedFiltersForm>>(searchAdvancedFiltersForm ?? {});
 
     const applyFilters = () => {
-        Navigation.dismissModal({afterTransition: () => setFilterQueryParams(values)});
+        Navigation.dismissModal();
+        // The search can load while the panel slides away. The next tick lets the panel start to move first.
+        setTimeout(() => setFilterQueryParams(values), 0);
     };
 
     const resetFilters = () => {
