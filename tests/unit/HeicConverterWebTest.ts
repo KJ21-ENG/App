@@ -23,18 +23,17 @@ const convert = () =>
 
 describe('convertHeicImage (web)', () => {
     const originalFetch = global.fetch;
-    const originalCreateObjectURL = URL.createObjectURL;
 
     beforeEach(() => {
         jest.clearAllMocks();
         global.fetch = jest.fn().mockResolvedValue({blob: () => Promise.resolve(new Blob(['heic'], {type: 'image/heic'}))});
-        URL.createObjectURL = jest.fn(() => 'blob:converted');
+        jest.spyOn(URL, 'createObjectURL').mockReturnValue('blob:converted');
         mockHeicTo.mockResolvedValue(new Blob(['jpeg'], {type: 'image/jpeg'}));
     });
 
     afterAll(() => {
         global.fetch = originalFetch;
-        URL.createObjectURL = originalCreateObjectURL;
+        jest.restoreAllMocks();
     });
 
     it('uses the photo decoded by the browser at full size, without heic-to', async () => {
