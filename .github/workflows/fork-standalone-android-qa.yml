@@ -227,9 +227,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew :app:createBundleDevelopmentReleaseJsAndAssets \
-            --init-script "$RUNNER_TEMP/qa-signing.gradle" \
-            -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-daemon
+          # Same packager setting as the finished shell app. The minified contributor bundle crashes at start.
+          sed -i 's/"--minify", "true"/"--minify", "false"/' app/build.gradle.kts
+          grep -q '"--minify", "false"' app/build.gradle.kts
+          for try in 1 2 3; do
+            ./gradlew :app:createBundleDevelopmentReleaseJsAndAssets \
+              --init-script "$RUNNER_TEMP/qa-signing.gradle" \
+              -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-daemon && exit 0
+            echo "try $try failed"; sleep 20
+          done
+          exit 1
       - name: Collect the bundle
         shell: bash
         run: |
@@ -237,6 +244,8 @@ jobs:
           mkdir qa-bundle
           B=$(find android/app/build/generated -name index.android.bundle | head -1)
           cp "$B" qa-bundle/index.android.bundle
+          git diff -- android/app/build.gradle.kts > qa-bundle/build-setting.diff
+          git checkout -- android/app/build.gradle.kts
           git diff --exit-code -- src android package.json package-lock.json
           printf '%s\n' "$SOURCE_SHA" > qa-bundle/source-sha.txt
           sha256sum qa-bundle/index.android.bundle | tee qa-bundle/sha256.txt
