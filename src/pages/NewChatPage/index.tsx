@@ -22,7 +22,7 @@ import useSearchSelector from '@hooks/useSearchSelector';
 import useSingleExecution from '@hooks/useSingleExecution';
 import useThemeStyles from '@hooks/useThemeStyles';
 
-import {navigateToAndOpenReport, searchInServer, setGroupDraft} from '@libs/actions/Report';
+import {navigateToAndOpenReport, navigateToReport, searchInServer, setGroupDraft} from '@libs/actions/Report';
 import {canUseTouchScreen} from '@libs/DeviceCapabilities';
 import Log from '@libs/Log';
 import Navigation from '@libs/Navigation/Navigation';
@@ -294,11 +294,9 @@ function NewChatPage({ref}: NewChatPageProps) {
         }
 
         if (option?.reportID) {
-            Navigation.dismissModal({
-                afterTransition: () => {
-                    Navigation.navigate(ROUTES.REPORT_WITH_ID.getRoute(option?.reportID));
-                },
-            });
+            // Not awaited, so the panel closes and the chat opens while the keyboard is still going down
+            KeyboardUtils.dismiss();
+            navigateToReport(option.reportID);
             return;
         }
 

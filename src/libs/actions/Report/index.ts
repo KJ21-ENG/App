@@ -10798,6 +10798,7 @@ export {
     navigateToAndCreateGroupChat,
     navigateToConciergeChat,
     navigateToConciergeChatAndDeleteReport,
+    navigateToReport,
     clearCreateChatError,
     openReport,
     openReportStatusPage,
