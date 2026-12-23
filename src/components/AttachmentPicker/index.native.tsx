@@ -14,6 +14,7 @@ import useThemeStyles from '@hooks/useThemeStyles';
 import {cleanFileName, isLabelledDng, showCameraPermissionsAlert} from '@libs/fileDownload/FileUtils';
 import processPickedAssetsSequentially from '@libs/fileDownload/processPickedAssets';
 import fileURIToPath from '@libs/fileURIToPath';
+import getPlatform from '@libs/getPlatform';
 import ReceiptStorage from '@libs/ReceiptStorage';
 import {getPickerCaptureSource, logReceiptAdoptFailed} from '@libs/telemetry/ReceiptObservability';
 
@@ -44,6 +45,16 @@ import AttachmentCamera from './AttachmentCamera';
 
 /** Gives the popover a frame to finish dismissing on iOS. Launching immediately would close the gallery/camera along with it. */
 const MODAL_DISMISS_DELAY_MS = 200;
+
+/**
+ * On Android the gallery and file pickers open as their own activity, so closing the popover can't close them and there is nothing to wait for.
+ * That activity pauses the app's animations, so the popover has to be gone before it opens. Otherwise the rest of the closing animation shows on return.
+ */
+const IS_ANDROID = getPlatform() === CONST.PLATFORM.ANDROID;
+const INSTANT_CLOSE_MS = 1;
+
+/** Runs the picked item once the popover is gone */
+const runAfterPopoverDismissal = (callback: () => void) => setTimeout(callback, IS_ANDROID ? 0 : MODAL_DISMISS_DELAY_MS);
 
 const EXTENSION_TO_NATIVE_TYPE: Record<string, string> = {
     pdf: String(types.pdf),
@@ -216,6 +227,7 @@ function AttachmentPicker({
     const styles = useThemeStyles();
     const [session] = useOnyx(ONYXKEYS.SESSION, {selector: authTokenTypeSelector});
     const [isVisible, setIsVisible] = useState(false);
+    const [shouldCloseInstantly, setShouldCloseInstantly] = useState(false);
     // Mount and visibility are tracked separately so the camera stays mounted through its hide
     // animation. Unmounting on close cuts the animation off midway and the modal vanishes abruptly.
     const [isAttachmentCameraMounted, setIsAttachmentCameraMounted] = useState(false);
@@ -556,6 +568,7 @@ function AttachmentPicker({
             return;
         }
 
+        setShouldCloseInstantly(false);
         setIsVisible(true);
     };
 
@@ -577,11 +590,11 @@ function AttachmentPicker({
              * skip the promise-based pickAttachment chain below. */
             if ('onPress' in item) {
                 onModalHide.current = () => {
-                    modalDismissTimeoutRef.current = setTimeout(() => {
+                    modalDismissTimeoutRef.current = runAfterPopoverDismissal(() => {
                         modalDismissTimeoutRef.current = null;
                         item.onPress();
                         delete onModalHide.current;
-                    }, MODAL_DISMISS_DELAY_MS);
+                    });
                 };
                 close();
                 return;
@@ -591,7 +604,7 @@ function AttachmentPicker({
             /* setTimeout delays execution to the frame after the modal closes
              * without this on iOS closing the modal closes the gallery/camera as well */
             onModalHide.current = () => {
-                modalDismissTimeoutRef.current = setTimeout(() => {
+                modalDismissTimeoutRef.current = runAfterPopoverDismissal(() => {
                     modalDismissTimeoutRef.current = null;
                     item.pickAttachment()
                         .catch((error: Error) => {
@@ -608,8 +621,9 @@ function AttachmentPicker({
                             onClosed.current();
                             delete onModalHide.current;
                         });
-                }, MODAL_DISMISS_DELAY_MS);
+                });
             };
+            setShouldCloseInstantly(IS_ANDROID);
             close();
         },
         [onOpenPicker, pickAttachment, showGeneralAlert],
@@ -654,6 +668,7 @@ function AttachmentPicker({
                 isVisible={isVisible}
                 anchorRef={popoverRef}
                 onModalHide={() => onModalHide.current?.()}
+                animationOutTiming={shouldCloseInstantly ? INSTANT_CLOSE_MS : undefined}
                 enableEdgeToEdgeBottomSafeAreaPadding
             >
                 <View style={[!shouldUseNarrowLayout && styles.createMenuContainer, bottomSafeAreaPaddingStyle]}>
