@@ -16,11 +16,12 @@ function showConfirmModalAfterMoreMenuDismiss(showConfirmModal: ShowConfirmModal
     }
 
     return new Promise((resolve) => {
+        // Do not wait for an upcoming transition: menus run their action after they have closed, and the Approve button has no menu,
+        // so nothing would start and the modal would only open after the full timeout.
         TransitionTracker.runAfterTransitions({
             callback: () => {
                 showConfirmModal(options).then(resolve);
             },
-            waitForUpcomingTransition: true,
         });
     });
 }
