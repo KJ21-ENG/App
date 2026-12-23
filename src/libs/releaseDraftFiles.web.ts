@@ -11,7 +11,14 @@ import {isRecord} from './ObjectUtils';
 /** A submitted expense can reach Onyx after its draft is gone: the write waits up to 3s for GPS and 5s for the screen transition. */
 const RELEASE_DELAY_MS = 15000;
 
+/** Everything that can still use a file after a draft drops it. Read only when a file is about to be freed. */
+const expenses: Record<string, unknown> = {};
+let searchSnapshots: unknown;
 let draftUrls = new Set<string>();
+
+function getValues(value: unknown): unknown[] {
+    return isRecord(value) ? Object.values(value) : [];
+}
 
 function findObjectUrls(value: unknown): string[] {
     if (typeof value === 'string') {
@@ -25,17 +32,9 @@ function getFileUrls(transactions: unknown[]): Set<string> {
     return new Set(transactions.flatMap((transaction) => (isRecord(transaction) ? findObjectUrls([transaction.receipt, transaction.comment, transaction.errors]) : [])));
 }
 
-async function releaseIfUnused(urls: string[]) {
-    const [transactions, drafts, backups, splits, merges, snapshots] = await Promise.all([
-        Onyx.get(ONYXKEYS.COLLECTION.TRANSACTION),
-        Onyx.get(ONYXKEYS.COLLECTION.TRANSACTION_DRAFT),
-        Onyx.get(ONYXKEYS.COLLECTION.TRANSACTION_BACKUP),
-        Onyx.get(ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT),
-        Onyx.get(ONYXKEYS.COLLECTION.MERGE_TRANSACTION),
-        Onyx.get(ONYXKEYS.COLLECTION.SNAPSHOT),
-    ]);
-    const searchResults = Object.values(snapshots ?? {}).map((snapshot) => snapshot?.data);
-    const usedUrls = getFileUrls([transactions, drafts, backups, splits, merges, ...searchResults].flatMap((collection): unknown[] => Object.values(collection ?? {})));
+function releaseIfUnused(urls: string[]) {
+    const searchResults = getValues(searchSnapshots).flatMap((snapshot) => (isRecord(snapshot) ? getValues(snapshot.data) : []));
+    const usedUrls = getFileUrls([...Object.values(expenses).flatMap(getValues), ...searchResults]);
 
     const shownUrls: string[] = [];
     for (const url of urls) {
@@ -59,12 +58,18 @@ function releaseLater(urls: string[]) {
 }
 
 function releaseDraftFiles() {
-    // We use `connectWithoutView` because this only frees memory and never renders anything.
+    // We use `connectWithoutView` because these are only used to free memory and never render anything.
+    Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.TRANSACTION, callback: (value) => (expenses.transactions = value)});
+    Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.TRANSACTION_BACKUP, callback: (value) => (expenses.backups = value)});
+    Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.SPLIT_TRANSACTION_DRAFT, callback: (value) => (expenses.splits = value)});
+    Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.MERGE_TRANSACTION, callback: (value) => (expenses.merges = value)});
+    Onyx.connectWithoutView({key: ONYXKEYS.COLLECTION.SNAPSHOT, callback: (value) => (searchSnapshots = value)});
     Onyx.connectWithoutView({
         key: ONYXKEYS.COLLECTION.TRANSACTION_DRAFT,
         callback: (drafts) => {
+            expenses.drafts = drafts;
             const previousUrls = draftUrls;
-            draftUrls = getFileUrls(Object.values(drafts ?? {}));
+            draftUrls = getFileUrls(getValues(drafts));
             releaseLater([...previousUrls].filter((url) => !draftUrls.has(url)));
         },
     });
