@@ -381,6 +381,20 @@ describe('FileUtils', () => {
             expect(mockCanvas.height).toBe(2000);
         });
 
+        it('should keep the full size and free the decoded photo when asked not to reduce the size', async () => {
+            const blob = new Blob(['test'], {type: 'image/heic'});
+            mockImageBitmap = createMock<ImageBitmap>({width: 8192, height: 4000, close: mockCloseImageBitmap});
+
+            const mockBlob = new Blob(['converted'], {type: 'image/jpeg'});
+            mockToBlob.mockImplementation((callback: (blob: Blob | null) => void) => callback(mockBlob));
+
+            await canvasFallback(blob, 'test.heic', false);
+
+            expect(mockCanvas.width).toBe(8192);
+            expect(mockCanvas.height).toBe(4000);
+            expect(mockCloseImageBitmap).toHaveBeenCalledTimes(1);
+        });
+
         it('should reject when canvas context is null', async () => {
             const blob = new Blob(['test'], {type: 'image/heic'});
             mockCanvas2DContext = null;
