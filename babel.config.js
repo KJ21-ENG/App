@@ -26,7 +26,14 @@ const isTestEnv = process.env.BABEL_ENV === 'test' || process.env.NODE_ENV === '
 // One config for both remaining callers: `@callstack/repack` (native builds, app source via its
 // loaders, allowlisted node_modules via babel-swc-loader) and `babel-jest` (tests, coverage).
 const config = {
-    presets: [require('@react-native/babel-preset')],
+    presets: [
+        [
+            require('@react-native/babel-preset'),
+            // Keep destructuring and object spread as native Hermes syntax. Lowering destructuring makes Re.Pack's
+            // babel-swc-loader lower object spread too, into helpers that run on every <View> and <Text> render.
+            {customTransformOptions: {unstable_preserveDestructuring: true}},
+        ],
+    ],
     plugins: [
         // This is needed due to a react-native bug: https://github.com/facebook/react-native/issues/29084#issuecomment-1030732709
         // It is included in @react-native/babel-preset but needs to be before plugin-proposal-class-properties or FlatList will break
