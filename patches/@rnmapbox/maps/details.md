@@ -45,3 +45,15 @@
 - Upstream PR/issue: https://github.com/rnmapbox/maps/pull/4476
 - E/App issue: https://github.com/Expensify/App/issues/96908
 - PR introducing patch: https://github.com/Expensify/App/pull/109623
+
+### [@rnmapbox+maps+10.3.10+003+release-location-manager.patch](@rnmapbox+maps+10.3.10+003+release-location-manager.patch)
+
+- Reason: Android only. A map with `followUserLocation` or `UserLocation` (used by `GPSMapView`) does not hand back the library's shared `LocationManager` when it closes, and each later open restarts the location engine, which leaves one `fusedLocationClientHandlerThread` behind.
+- Solution:
+  - `RNMBXMapView.onDropViewInstance()` calls `LocationComponentManager.onDestroy()` (from upstream #4397).
+  - `RNMBXLocationModule.start()` counts one start instead of two, so `stop()` balances it (from upstream #4407).
+  - `LocationManager.setMinDisplacement()` restarts a running engine only when the value really changes (not upstream).
+- Files changed: `RNMBXMapView.kt`, `RNMBXLocationModule.kt` and `LocationManager.kt` in `android/src/main/java/com/rnmapbox/rnmbx/`
+- Upstream PR/issue: https://github.com/rnmapbox/maps/pull/4397, https://github.com/rnmapbox/maps/pull/4407 (both in 10.3.12), https://github.com/mapbox/mapbox-maps-android/issues/2738
+- E/App issue: 🛑
+- PR introducing patch: 🛑

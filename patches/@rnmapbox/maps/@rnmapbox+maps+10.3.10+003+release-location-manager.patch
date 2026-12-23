@@ -1,0 +1,45 @@
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/mapview/RNMBXMapView.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/mapview/RNMBXMapView.kt
+index 5229a22..cd833fd 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/mapview/RNMBXMapView.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/mapview/RNMBXMapView.kt
+@@ -1642,6 +1642,7 @@ open class RNMBXMapView(private val mContext: Context, var mManager: RNMBXMapVie
+         mapLoadingErrorSubscription = null
+         removeAllFeaturesFromMap(RemovalReason.ON_DESTROY)
+         mapView.viewAnnotationManager.removeAllViewAnnotations()
++        mLocationComponentManager?.onDestroy()
+         lifecycle.onDestroy()
+     }
+ 
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/location/LocationManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/location/LocationManager.kt
+index daa77e5..16383a2 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/location/LocationManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/location/LocationManager.kt
+@@ -172,9 +172,11 @@ class LocationManager private constructor(private val context: Context) : Locati
+     }
+ 
+     fun setMinDisplacement(minDisplacement: Float) {
++        // Restarting a running engine leaks a fusedLocationClientHandlerThread (mapbox/mapbox-maps-android#2738), so only restart on a real change
++        val hasChanged = maxOf(minDisplacement, 0f) != maxOf(mMinDisplacement, 0f)
+         mMinDisplacement = minDisplacement
+ 
+-        if (isActive) {
++        if (isActive && hasChanged) {
+             enable(true)
+         }
+     }
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/modules/RNMBXLocationModule.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/modules/RNMBXLocationModule.kt
+index f8c8202..9254a5f 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/modules/RNMBXLocationModule.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/modules/RNMBXLocationModule.kt
+@@ -121,9 +121,9 @@ class RNMBXLocationModule(reactContext: ReactApplicationContext) :
+ 
+     @ReactMethod
+     override fun start(minDisplacement: Double) {
+-        isEnabled = true
+         mMinDisplacement = minDisplacement.toFloat()
+-        locationManager?.startCounted()
++        if (isEnabled) return
++        isEnabled = true
+         startLocationManager()
+     }
+ 
