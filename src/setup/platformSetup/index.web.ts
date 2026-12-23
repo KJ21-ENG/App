@@ -3,6 +3,7 @@ import CacheAPI from '@libs/CacheAPI';
 import checkForUpdates from '@libs/checkForUpdates';
 import DateUtils from '@libs/DateUtils';
 import {isSharedProductHost, readExperienceCookie} from '@libs/ExperienceCookie';
+import releaseDraftFiles from '@libs/releaseDraftFiles';
 import {blockAndClearUserMedia, unblockUserMedia} from '@libs/UserMediaCache';
 import Visibility from '@libs/Visibility';
 
@@ -123,6 +124,8 @@ export default function () {
 
     // Initialize Cache API
     CacheAPI.init();
+
+    releaseDraftFiles();
 
     // dotlottie-web loads its WASM binary from a third-party CDN that our Content Security Policy blocks, so it must point at the Expensify CDN proxy before the app renders
     setWasmUrl(CONST.DOTLOTTIE_WASM_URL);
