@@ -1,0 +1,55 @@
+diff --git a/node_modules/react-native/Libraries/Renderer/implementations/ReactFabric-prod.js b/node_modules/react-native/Libraries/Renderer/implementations/ReactFabric-prod.js
+index 3905147..1fbb29d 100644
+--- a/node_modules/react-native/Libraries/Renderer/implementations/ReactFabric-prod.js
++++ b/node_modules/react-native/Libraries/Renderer/implementations/ReactFabric-prod.js
+@@ -2015,13 +2015,25 @@ function upgradeHydrationErrorsToRecoverable() {
+   return queuedErrors;
+ }
+ var valueCursor = createCursor(null),
++  changedProviderCountCursor = createCursor(0),
+   currentlyRenderingFiber$1 = null,
+   lastContextDependency = null;
+ function pushProvider(providerFiber, context, nextValue) {
+   push(valueCursor, context._currentValue2);
+   context._currentValue2 = nextValue;
++  var alternate = providerFiber.alternate;
++  push(
++    changedProviderCountCursor,
++    10 === providerFiber.tag &&
++      null !== alternate &&
++      null !== alternate.memoizedProps &&
++      !objectIs(alternate.memoizedProps.value, nextValue)
++      ? changedProviderCountCursor.current + 1
++      : changedProviderCountCursor.current
++  );
+ }
+ function popProvider(context) {
++  pop(changedProviderCountCursor);
+   context._currentValue2 = valueCursor.current;
+   pop(valueCursor);
+ }
+@@ -2137,6 +2149,12 @@ function propagateParentContextChanges(
+         var context = parent.type;
+         objectIs(parent.pendingProps.value, currentParent.value) ||
+           (null !== current ? current.push(context) : (current = [context]));
++        if (
++          null !== current &&
++          current.length === changedProviderCountCursor.current &&
++          null === hostTransitionProviderCursor.current
++        )
++          break;
+       }
+     } else if (parent === hostTransitionProviderCursor.current) {
+       currentParent = parent.alternate;
+@@ -6610,6 +6628,11 @@ function bailoutOnAlreadyFinishedWork(current, workInProgress, renderLanes) {
+   workInProgressRootSkippedLanes |= workInProgress.lanes;
+   if (0 === (renderLanes & workInProgress.childLanes))
+     if (null !== current) {
++      if (
++        0 === changedProviderCountCursor.current &&
++        null === hostTransitionProviderCursor.current
++      )
++        return (workInProgress.flags |= 262144), null;
+       if (
+         (propagateParentContextChanges(
+           current,
