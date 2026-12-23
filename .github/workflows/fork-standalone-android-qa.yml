@@ -18,6 +18,11 @@ on:
         required: true
         default: true
         type: boolean
+      bundle_shas:
+        description: JSON list of commits to build only the Android JavaScript bundle for
+        required: false
+        default: '[]'
+        type: string
 
 permissions:
   contents: read
@@ -88,6 +93,12 @@ jobs:
               }
           }
           GRADLE
+      - name: Add swap
+        shell: bash
+        run: |
+          free -h; df -h / /mnt || true
+          T=/; [ "$(df --output=avail /mnt 2>/dev/null | tail -1)" -gt "$(df --output=avail / | tail -1)" ] && T=/mnt
+          sudo fallocate -l 12G "$T/swap-qa" && sudo chmod 600 "$T/swap-qa" && sudo mkswap "$T/swap-qa" && sudo swapon "$T/swap-qa"; free -h
       - name: Build self-contained APK
         working-directory: android
         shell: bash
@@ -133,6 +144,107 @@ jobs:
         with:
           name: android-qa-${{ inputs.source_sha }}
           path: qa-output/
+          if-no-files-found: error
+          retention-days: 14
+
+  bundle:
+    if: inputs.bundle_shas != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ${{ fromJSON(inputs.bundle_shas) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SOURCE_SHA: ${{ matrix.sha }}
+      SENTRY_DISABLE_AUTO_UPLOAD: "true"
+      NODE_OPTIONS: --max-old-space-size=6144
+      # Supported native compatibility lane; avoids Re.Pack startup animation failure.
+      BUNDLER: metro
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: KJ21-ENG/App
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Verify source and read toolchain
+        id: toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          printf 'java=%s\n' "$(tr -d '[:space:]' < .java-version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install exact dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          NPM_VERSION=$(node -p 'require("./package.json").engines.npm')
+          npm exec --yes --package="npm@$NPM_VERSION" -- npm ci --no-audit --no-fund --no-update-notifier
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: ${{ steps.toolchain.outputs.java }}
+      - uses: gradle/actions/setup-gradle@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e
+      - name: Configure contributor build
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Public contributor defaults only; no personal .env or account data.
+          printf 'ENVIRONMENT=development\nUSE_WEB_PROXY=false\n' > .env
+          # Release JavaScript and normal asset packaging, signed with the
+          # repository's public debug key so the existing Dev app can update.
+          cat > "$RUNNER_TEMP/qa-signing.gradle" <<'GRADLE'
+          gradle.beforeProject { p ->
+              p.afterEvaluate {
+                  if (p.path == ':app') {
+                      def android = p.extensions.findByName('android')
+                      if (android != null) {
+                          // Public contributor QA: optional vendor SafetyNet classes are unavailable to R8.
+                          android.buildTypes.release.minifyEnabled = false
+                          android.buildTypes.release.shrinkResources = false
+                          android.signingConfigs.release.storeFile = p.file('debug.keystore')
+                          android.signingConfigs.release.storePassword = 'android'
+                          android.signingConfigs.release.keyAlias = 'androiddebugkey'
+                          android.signingConfigs.release.keyPassword = 'android'
+                      }
+                  }
+              }
+          }
+          GRADLE
+      - name: Add swap
+        shell: bash
+        run: |
+          free -h; df -h / /mnt || true
+          T=/; [ "$(df --output=avail /mnt 2>/dev/null | tail -1)" -gt "$(df --output=avail / | tail -1)" ] && T=/mnt
+          sudo fallocate -l 12G "$T/swap-qa" && sudo chmod 600 "$T/swap-qa" && sudo mkswap "$T/swap-qa" && sudo swapon "$T/swap-qa"; free -h
+      - name: Build only the JavaScript bundle
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:createBundleDevelopmentReleaseJsAndAssets \
+            --init-script "$RUNNER_TEMP/qa-signing.gradle" \
+            -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-daemon
+      - name: Collect the bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir qa-bundle
+          B=$(find android/app/build/generated -name index.android.bundle | head -1)
+          cp "$B" qa-bundle/index.android.bundle
+          git diff --exit-code -- src android package.json package-lock.json
+          printf '%s\n' "$SOURCE_SHA" > qa-bundle/source-sha.txt
+          sha256sum qa-bundle/index.android.bundle | tee qa-bundle/sha256.txt
+          (cd "$(dirname "$B")/.." && find . -type f | sort) > qa-bundle/files.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-bundle-${{ matrix.sha }}
+          path: qa-bundle/
           if-no-files-found: error
           retention-days: 14
 
