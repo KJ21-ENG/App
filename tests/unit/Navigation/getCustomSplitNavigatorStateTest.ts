@@ -18,8 +18,8 @@ function buildState(routeKeys: string[]): PlatformStackNavigationState<ParamList
     };
 }
 
-function getRenderedKeys(routeKeys: string[], shouldUseNarrowLayout: boolean) {
-    return getCustomSplitNavigatorState({state: buildState(routeKeys), shouldUseNarrowLayout}).routes.map((route) => route.key);
+function getRenderedKeys(routeKeys: string[]) {
+    return getCustomSplitNavigatorState({state: buildState(routeKeys)}).routes.map((route) => route.key);
 }
 
 describe('getCustomSplitNavigatorState', () => {
@@ -27,10 +27,10 @@ describe('getCustomSplitNavigatorState', () => {
         setLiveWideTabPreMountRouteKey(undefined);
     });
 
-    it('renders the sidebar and the last two central screens on wide', () => {
+    it('renders the sidebar and the last two central screens', () => {
         // Given a wide split stack with three central screens and no pre-mount
         // When the rendered routes are computed
-        const renderedKeys = getRenderedKeys(['sidebar', 'a', 'b', 'c'], false);
+        const renderedKeys = getRenderedKeys(['sidebar', 'a', 'b', 'c']);
 
         // Then the oldest central screen is dropped, so only the visible screen and the one below it stay mounted
         expect(renderedKeys).toEqual(['sidebar', 'b', 'c']);
@@ -41,7 +41,7 @@ describe('getCustomSplitNavigatorState', () => {
         setLiveWideTabPreMountRouteKey(PRE_MOUNT_KEY);
 
         // When the rendered routes are computed
-        const renderedKeys = getRenderedKeys(['sidebar', 'a', 'b', PRE_MOUNT_KEY, 'c'], false);
+        const renderedKeys = getRenderedKeys(['sidebar', 'a', 'b', PRE_MOUNT_KEY, 'c']);
 
         // Then 'b' stays mounted next to the pre-mount, because unmounting it would remount it on cancel and clear its drafts
         expect(renderedKeys).toEqual(['sidebar', 'b', PRE_MOUNT_KEY, 'c']);
@@ -50,20 +50,9 @@ describe('getCustomSplitNavigatorState', () => {
     it('counts a pre-mount key that is no longer live as a regular central screen', () => {
         // Given a route whose key looks like a pre-mount, but the pre-mount was already revealed or cancelled
         // When the rendered routes are computed
-        const renderedKeys = getRenderedKeys(['sidebar', 'a', 'b', PRE_MOUNT_KEY, 'c'], false);
+        const renderedKeys = getRenderedKeys(['sidebar', 'a', 'b', PRE_MOUNT_KEY, 'c']);
 
         // Then it takes a regular central slot like any other screen
         expect(renderedKeys).toEqual(['sidebar', PRE_MOUNT_KEY, 'c']);
-    });
-
-    it('renders only the last two routes on narrow, even with a live pre-mount', () => {
-        // Given a live pre-mount key, which narrow layouts never create but the narrow branch must ignore
-        setLiveWideTabPreMountRouteKey(PRE_MOUNT_KEY);
-
-        // When the rendered routes are computed on narrow
-        const renderedKeys = getRenderedKeys(['sidebar', 'a', PRE_MOUNT_KEY, 'c'], true);
-
-        // Then the narrow behavior is unchanged
-        expect(renderedKeys).toEqual([PRE_MOUNT_KEY, 'c']);
     });
 });
