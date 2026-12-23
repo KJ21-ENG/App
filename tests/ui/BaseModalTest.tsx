@@ -405,6 +405,29 @@ describe('BaseModal', () => {
         expect(onModalHide).toHaveBeenCalledTimes(1);
     });
 
+    it('runs the will-hide step before the hide when it is unmounted while still visible', () => {
+        // Given a visible modal. On web the will-hide step gives the browser its theme color back
+        stubReanimatedModal();
+        const calls: string[] = [];
+        const {unmount} = render(
+            <BaseModal
+                isVisible
+                type={CONST.MODAL.MODAL_TYPE.POPOVER}
+                onModalWillHide={() => calls.push('willHide')}
+                onModalHide={() => calls.push('hide')}
+            >
+                {null}
+            </BaseModal>,
+        );
+        expect(calls).toEqual([]);
+
+        // When it is unmounted without its isVisible prop turning false, which is how the search popover closes
+        unmount();
+
+        // Then both steps ran once and in the same order as in a normal close
+        expect(calls).toEqual(['willHide', 'hide']);
+    });
+
     it('does not call onModalHide on unmount when it never became visible', () => {
         // Given a modal that is not visible from the start, so there is nothing to hide
         stubReanimatedModal();
