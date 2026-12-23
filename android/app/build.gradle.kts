@@ -74,7 +74,7 @@ android {
         minSdk = rootProject.extra["minSdkVersion"] as Int
         targetSdk = rootProject.extra["targetSdkVersion"] as Int
         multiDexEnabled = rootProject.extra["multiDexEnabled"] as Boolean
-        versionCode = 1009056703
+        versionCode = 1009055802 // QA build only: below the phone's resting app so it can be restored in place
         versionName = "9.5.67-3"
     }
 
