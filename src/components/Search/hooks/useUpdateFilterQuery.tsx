@@ -75,8 +75,12 @@ function useUpdateFilterQuery(queryJSON: SearchQueryJSON | undefined) {
         return updatedFilterFormValues;
     }
 
+    function getFilterQueryString(values: Partial<SearchAdvancedFiltersForm>) {
+        return buildFilterQueryWithSortDefaults(values, {view: searchAdvancedFiltersForm.view, groupBy: searchAdvancedFiltersForm.groupBy}, queryJSON ?? {}, policies) ?? '';
+    }
+
     function setFilterQueryParams(values: Partial<SearchAdvancedFiltersForm>) {
-        const queryString = buildFilterQueryWithSortDefaults(values, {view: searchAdvancedFiltersForm.view, groupBy: searchAdvancedFiltersForm.groupBy}, queryJSON ?? {}, policies) ?? '';
+        const queryString = getFilterQueryString(values);
         if (!queryString) {
             return;
         }
@@ -93,7 +97,7 @@ function useUpdateFilterQuery(queryJSON: SearchQueryJSON | undefined) {
         setFilterQueryParams(getUpdatedFilterFormValues(searchAdvancedFiltersForm, values));
     }
 
-    return {getUpdatedFilterFormValues, setFilterQueryParams, updateFilterQueryParams};
+    return {getUpdatedFilterFormValues, getFilterQueryString, setFilterQueryParams, updateFilterQueryParams};
 }
 
 export default useUpdateFilterQuery;
