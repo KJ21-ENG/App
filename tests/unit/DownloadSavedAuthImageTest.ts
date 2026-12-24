@@ -80,6 +80,7 @@ describe('download of an image that the app already saved', () => {
         await fetchFileDownload(translateLocal, downloadURL, 'photo.jpg');
 
         // Then the address is not changed, so the saved copy isn't found and the server is asked with the same address
+        expect(mockMatch).toHaveBeenCalledWith(downloadURL, {cacheName: CONST.CACHE_NAME.AUTH_IMAGES});
         expect(mockFetch).toHaveBeenCalledTimes(1);
         expect(mockFetch.mock.calls.at(0)?.[0]).toBe(downloadURL);
     });
