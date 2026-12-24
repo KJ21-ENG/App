@@ -17,7 +17,8 @@ jest.mock('@libs/fileDownload/createDownloadLink', () => ({__esModule: true, def
 const fetchFileDownload = jest.requireActual<{default: FileDownload}>('@libs/fileDownload/DownloadUtils.web.ts').default;
 const IMAGE_URL = `${getApiRoot()}chat-attachments/1/w_photo.jpg`;
 const DOWNLOAD_URL = `${IMAGE_URL}?encryptedAuthToken=token%3D`;
-const originalCreateObjectURL = URL.createObjectURL;
+// jsdom has no createObjectURL, so the test adds one and puts the original state back afterwards
+const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
 const createResponse = (contentType: string) => createMock<Response>({ok: true, status: 200, headers: {get: () => contentType}, blob: () => Promise.resolve(new Blob(['photo']))});
 
 beforeEach(() => {
@@ -26,12 +27,16 @@ beforeEach(() => {
     mockCreateDownloadLink.mockReset();
     global.fetch = mockFetch;
     Object.defineProperty(window, 'caches', {configurable: true, value: {match: mockMatch}});
-    URL.createObjectURL = () => 'blob:photo';
+    Object.defineProperty(URL, 'createObjectURL', {configurable: true, writable: true, value: () => 'blob:photo'});
 });
 
 afterEach(() => {
     Reflect.deleteProperty(window, 'caches');
-    URL.createObjectURL = originalCreateObjectURL;
+    if (originalCreateObjectURL) {
+        Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
+    } else {
+        Reflect.deleteProperty(URL, 'createObjectURL');
+    }
 });
 
 describe('download of an image that the app already saved', () => {
