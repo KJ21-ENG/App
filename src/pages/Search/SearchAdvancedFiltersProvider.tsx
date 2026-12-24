@@ -50,8 +50,15 @@ function SearchAdvancedFiltersProvider({children}: SearchAdvancedFiltersProvider
 
     const [values, setValues] = useState<Partial<SearchAdvancedFiltersForm>>(searchAdvancedFiltersForm ?? {});
 
+    // Closes the panel first, because the new params go to the page in front. The next tick lets the panel start to close before
+    // Spend renders the new search, which does not wait for the end of the slide.
+    const closePanelAndUpdateSearch = (updateSearch: () => void) => {
+        Navigation.dismissModal();
+        setTimeout(updateSearch, 0);
+    };
+
     const applyFilters = () => {
-        Navigation.dismissModal({afterTransition: () => setFilterQueryParams(values)});
+        closePanelAndUpdateSearch(() => setFilterQueryParams(values));
     };
 
     const resetFilters = () => {
@@ -59,11 +66,9 @@ function SearchAdvancedFiltersProvider({children}: SearchAdvancedFiltersProvider
             return;
         }
 
-        Navigation.dismissModal({
-            afterTransition: () => {
-                Navigation.setParams(getSearchFilterResetParams(queryJSON, currentDefaultSearchQueryJSON, currentSearchKey, !!(isWaitingForCardFeedData || pendingCardSearchQueryJSON)));
-                setSearchContext(false);
-            },
+        closePanelAndUpdateSearch(() => {
+            Navigation.setParams(getSearchFilterResetParams(queryJSON, currentDefaultSearchQueryJSON, currentSearchKey, !!(isWaitingForCardFeedData || pendingCardSearchQueryJSON)));
+            setSearchContext(false);
         });
     };
 
