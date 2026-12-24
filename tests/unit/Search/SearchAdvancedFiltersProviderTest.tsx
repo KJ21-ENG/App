@@ -1,4 +1,4 @@
-import {renderHook} from '@testing-library/react-native';
+import {act, renderHook} from '@testing-library/react-native';
 
 import type {SearchQueryJSON} from '@components/Search/types';
 
@@ -54,6 +54,11 @@ type QueryContext = {
     currentDefaultSearchQueryJSON: SearchQueryJSON | undefined;
 };
 
+/** The filters reach Spend one tick after the panel was told to close. */
+function runNextTick() {
+    jest.advanceTimersByTime(1);
+}
+
 function mockOnyxForm(form: Partial<SearchAdvancedFiltersForm> | undefined) {
     mockUseOnyx.mockReturnValue([form]);
 }
@@ -74,8 +79,8 @@ describe('SearchAdvancedFiltersProvider', () => {
         mockSetFilterQueryParams.mockClear();
         mockSetSearchContext.mockClear();
         jest.mocked(Navigation.setParams).mockClear();
-        // Make dismissModal run the afterTransition callback synchronously so resetFilters/applyFilters take effect.
-        jest.mocked(Navigation.dismissModal).mockImplementation((options?: {afterTransition?: () => void}) => options?.afterTransition?.());
+        // The slide of the closing panel never ends here, so anything that waits for it never runs.
+        jest.mocked(Navigation.dismissModal).mockReset();
     });
 
     describe('shouldShowResetFilters', () => {
@@ -143,6 +148,42 @@ describe('SearchAdvancedFiltersProvider', () => {
         });
     });
 
+    describe('applyFilters', () => {
+        it('closes the panel first and sets the filters in the next tick, without waiting for the slide to end', () => {
+            // Given the panel with a stored filter
+            const form = {type: CONST.SEARCH.DATA_TYPES.EXPENSE, merchant: 'Amazon'};
+            mockOnyxForm(form);
+            mockQueryContext({});
+            const {result} = renderProvider();
+
+            // When the filters are applied
+            result.current.applyFilters();
+
+            // Then only the panel closes at first, so it starts to move before Spend renders the new search
+            expect(Navigation.dismissModal).toHaveBeenCalledTimes(1);
+            expect(mockSetFilterQueryParams).not.toHaveBeenCalled();
+
+            // And the filters are set one tick later, although the slide has not ended
+            runNextTick();
+            expect(mockSetFilterQueryParams).toHaveBeenCalledTimes(1);
+            expect(mockSetFilterQueryParams).toHaveBeenCalledWith(form);
+        });
+
+        it('sets the filters that were changed in the panel', () => {
+            mockOnyxForm({type: CONST.SEARCH.DATA_TYPES.EXPENSE, merchant: 'Amazon'});
+            mockQueryContext({});
+            const {result} = renderProvider();
+
+            act(() => {
+                result.current.setDraftFilters({merchant: 'Uber'});
+            });
+            result.current.applyFilters();
+            runNextTick();
+
+            expect(mockSetFilterQueryParams).toHaveBeenCalledWith({type: CONST.SEARCH.DATA_TYPES.EXPENSE, merchant: 'Uber'});
+        });
+    });
+
     describe('resetFilters', () => {
         function parseQuery(query: string) {
             const queryJSON = buildSearchQueryJSON(query);
@@ -161,7 +202,10 @@ describe('SearchAdvancedFiltersProvider', () => {
 
             const {result} = renderProvider();
             result.current.resetFilters();
+            expect(Navigation.dismissModal).toHaveBeenCalledTimes(1);
+            expect(Navigation.setParams).not.toHaveBeenCalled();
 
+            runNextTick();
             expect(Navigation.setParams).toHaveBeenCalledWith({q: buildQueryStringWithResetFilters(currentSearchQueryJSON, currentDefaultSearchQueryJSON), rawQuery: undefined});
             expect(mockSetSearchContext).toHaveBeenCalledWith(false);
         });
@@ -172,7 +216,10 @@ describe('SearchAdvancedFiltersProvider', () => {
 
             const {result} = renderProvider();
             result.current.resetFilters();
+            expect(Navigation.dismissModal).toHaveBeenCalledTimes(1);
+            expect(Navigation.setParams).not.toHaveBeenCalled();
 
+            runNextTick();
             expect(Navigation.setParams).toHaveBeenCalledWith({q: buildQueryStringWithResetFilters(currentSearchQueryJSON, undefined), rawQuery: undefined});
             expect(mockSetSearchContext).toHaveBeenCalledWith(false);
         });
@@ -183,7 +230,9 @@ describe('SearchAdvancedFiltersProvider', () => {
 
             const {result} = renderProvider();
             result.current.resetFilters();
+            runNextTick();
 
+            expect(Navigation.dismissModal).not.toHaveBeenCalled();
             expect(Navigation.setParams).not.toHaveBeenCalled();
             expect(mockSetSearchContext).not.toHaveBeenCalled();
         });
