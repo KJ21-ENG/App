@@ -23,6 +23,11 @@ on:
         required: false
         default: '[]'
         type: string
+      staging_shas:
+        description: JSON list of commits to build the web app for the way staging is built, without uploads
+        required: false
+        default: '[]'
+        type: string
 
 permissions:
   contents: read
@@ -294,5 +299,70 @@ jobs:
         with:
           name: web-qa-${{ inputs.source_sha }}
           path: web-qa.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  web_staging:
+    if: inputs.staging_shas != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ${{ fromJSON(inputs.staging_shas) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SOURCE_SHA: ${{ matrix.sha }}
+      SENTRY_DISABLE_AUTO_UPLOAD: "true"
+      NODE_OPTIONS: --max-old-space-size=10240
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: KJ21-ENG/App
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Verify exact source
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install exact dependencies
+        run: |
+          NPM_VERSION=$(node -p 'require("./package.json").engines.npm')
+          npm exec --yes --package="npm@$NPM_VERSION" -- npm ci --no-audit --no-fund --no-update-notifier
+      - name: Installed plugin
+        run: |
+          for f in node_modules/@sentry/bundler-plugin-core/dist/cjs/index.js node_modules/@sentry/bundler-plugin-core/dist/esm/index.mjs; do echo "$f $(grep -c 'stackTraceLimit' "$f" || true)"; done
+      - name: Build web assets like staging
+        run: |
+          npm pkg set scripts.scratch-staging="ENV=staging rsbuild build --config config/rsbuild/rsbuild.config.ts"
+          npm run scratch-staging
+          git checkout -- package.json
+          git diff --exit-code -- src package-lock.json
+          printf '%s\n' "$SOURCE_SHA" > dist/qa-source-sha.txt
+      - name: Check the block and the source map ids
+        run: |
+          node - <<'JS'
+          const fs = require('fs'); const path = require('path');
+          const walk = (d) => fs.readdirSync(d, {withFileTypes: true}).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+          const js = walk('dist').filter((f) => f.endsWith('.js'));
+          let block = 0; let limit = 0; let id = 0; let same = 0; const bad = [];
+          for (const f of js) {
+              const t = fs.readFileSync(f, 'utf8');
+              const has = t.includes('_sentryDebugIds'); if (has) block++;
+              if (t.slice(0, 3000).includes('stackTraceLimit')) limit++;
+              const m = t.match(/\/\/# debugId=([0-9a-f-]+)/); if (m) id++;
+              if (m && fs.existsSync(`${f}.map`)) { const j = JSON.parse(fs.readFileSync(`${f}.map`, 'utf8')); if ((j.debug_id || j.debugId) === m[1]) same++; else bad.push(f); }
+          }
+          console.log(JSON.stringify({files: js.length, block, limit, id, mapSameId: same, bad: bad.slice(0, 5)}));
+          JS
+      - name: Pack without maps
+        run: tar --exclude='*.map' --exclude='*.br' -czf web-staging.tar.gz dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: web-staging-${{ matrix.sha }}
+          path: web-staging.tar.gz
           if-no-files-found: error
           retention-days: 14
