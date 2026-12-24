@@ -1,6 +1,7 @@
 /**
  * @format
  */
+// Must be the very first import: it only works before anything loads Sentry
 // import of polyfills should always be first
 import './src/polyfills/NitroFetch';
 import './src/polyfills/PromiseWithResolvers';
