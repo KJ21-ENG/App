@@ -12,6 +12,7 @@ import type {FileDownload} from './types';
 
 import createDownloadLink from './createDownloadLink';
 import {appendTimeToFileName, getFileName, isErrorResponseForFileDownload} from './FileUtils';
+import getSavedAuthImage from './getSavedAuthImage';
 
 /**
  * The function downloads an attachment on web platforms.
@@ -55,7 +56,11 @@ const fetchFileDownload: FileDownload = (
         headers: authorizationHeader,
     };
 
-    return fetch(url, fetchOptions)
+    // An image that is open on the screen is already saved in the browser, so it doesn't have to come from the server again
+    const savedImage = requestType === 'get' && !formData ? getSavedAuthImage(url) : Promise.resolve(undefined);
+
+    return savedImage
+        .then((response) => response ?? fetch(url, fetchOptions))
         .then((response) => {
             const contentType = response.headers.get('content-type');
             if (!response.ok || isErrorResponseForFileDownload(contentType, fileName)) {
