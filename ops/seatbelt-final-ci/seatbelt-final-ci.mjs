@@ -111,8 +111,9 @@ function counts(paths, report) {
 // compiler for both, and reads the memo cache size of every compiled function: a function the compiler memoizes
 // starts with `const $ = _c(N)`, N being its number of cache slots. Functions are keyed by name inside their parent
 // functions (`Outer>inner`), so a nested function never stands in for a top-level one. A memoized base `FooImpl` that
-// HEAD no longer has is compared with its wrapper: the one base function next to it that calls it and that HEAD still
-// has (useDebounceImpl's wrapper is useDebounceWithControls). The wrapper's own base cache is listed as merged.
+// HEAD no longer has is compared with its wrapper: the one base function next to it that calls or renders it and that
+// HEAD still has (useDebounceImpl's wrapper is useDebounceWithControls). The wrapper's own base cache is listed as
+// merged.
 const MEMO_FILE = /\.tsx?$/;
 const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'ObjectMethod', 'ClassMethod']);
 const AST_SKIP_KEYS = new Set(['loc', 'start', 'end', 'extra', 'leadingComments', 'trailingComments', 'innerComments', 'comments']);
@@ -173,22 +174,27 @@ function cacheSize(fn, cacheFn) {
     return arg?.type === 'NumericLiteral' ? arg.value : null;
 }
 
-// Every function in the compiled output as Map<key, {bind, parent, size, refs}>. key is `Parent>name`: the name as
+// Every function in the compiled output as Map<key, {bind, parent, size, calls}>. key is `Parent>name`: the name as
 // findLostCacheGuards gives it, written `Var:Name` when a named function expression sits in a variable with another
-// name; a key that still repeats gets #2, #3 in source order. bind is the name other code calls it by, size is N or
-// null, refs the identifiers read inside it (not property names such as the `x` of `a.x` or `{x: 1}`).
+// name, or after the object key it sits under; a key that still repeats gets #2, #3 in source order. bind is the name
+// other code calls it by, size is N or null, calls the names the function itself (not a function inside it) calls or
+// renders: `name(...)`, `_jsx(name, ...)` or `createElement(name, ...)`. A name only passed along, as in
+// `{component: FooImpl}`, is not a call.
 function memoFunctions(code, parse) {
     const program = parse(code, {sourceType: 'module'}).program;
     const runtime = program.body.find((s) => s.type === 'ImportDeclaration' && s.source.value === 'react/compiler-runtime');
     const cacheFn = runtime?.specifiers.find((s) => s.type === 'ImportSpecifier' && (s.imported.name ?? s.imported.value) === 'c')?.local.name ?? '_c';
     const fns = new Map();
-    const isPropertyName = (node, k) =>
-        !node.computed && ((k === 'property' && (node.type === 'MemberExpression' || node.type === 'OptionalMemberExpression')) || (k === 'key' && /Property|Method/.test(node.type)));
-    const visit = (node, hint, parent, open) => {
+    const calleeName = (c) => (c?.type === 'Identifier' ? c.name : c?.type === 'MemberExpression' && !c.computed ? c.property.name : undefined);
+    const visit = (node, hint, parent, current) => {
         let childHint = hint;
         let childParent = parent;
-        let childOpen = open;
-        if (node.type === 'Identifier') for (const fn of open) fn.refs.add(node.name);
+        let childCurrent = current;
+        if (current && (node.type === 'CallExpression' || node.type === 'OptionalCallExpression')) {
+            const callee = calleeName(node.callee);
+            if (node.callee.type === 'Identifier') current.calls.add(node.callee.name);
+            if ((callee?.startsWith('_jsx') || callee === 'jsx' || callee === 'jsxs' || callee === 'createElement') && node.arguments[0]?.type === 'Identifier') current.calls.add(node.arguments[0].name);
+        }
         if (FUNCTION_TYPES.has(node.type)) {
             const own = node.id?.name ?? (node.key?.type === 'Identifier' ? node.key.name : undefined);
             const name = own && hint && own !== hint && node.type !== 'FunctionDeclaration' ? `${hint}:${own}` : own ?? hint ?? '<anonymous>';
@@ -196,26 +202,29 @@ function memoFunctions(code, parse) {
             const base = parent ? `${parent}>${name}` : name;
             let key = base;
             for (let n = 2; fns.has(key); n++) key = `${base}#${n}`;
-            const fn = {bind, parent, size: cacheSize(node, cacheFn), refs: new Set()};
+            const fn = {bind, parent, size: cacheSize(node, cacheFn), calls: new Set()};
             fns.set(key, fn);
             childHint = undefined;
             childParent = key;
-            childOpen = [...open, fn];
+            childCurrent = fn;
         } else if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier') {
             childHint = node.id.name;
+        } else if (node.type === 'ObjectProperty' && !node.computed && (node.key.type === 'Identifier' || node.key.type === 'StringLiteral')) {
+            childHint = node.key.name ?? node.key.value;
         } else if (node.type === 'ExportDefaultDeclaration') {
             childHint = 'default';
         }
         for (const [k, value] of Object.entries(node)) {
-            if (AST_SKIP_KEYS.has(k) || !value || typeof value !== 'object' || isPropertyName(node, k) || (k === 'id' && FUNCTION_TYPES.has(node.type))) continue;
-            for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child.type === 'string') visit(child, childHint, childParent, childOpen);
+            if (AST_SKIP_KEYS.has(k) || !value || typeof value !== 'object') continue;
+            for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child.type === 'string') visit(child, childHint, childParent, childCurrent);
         }
     };
-    visit(program, undefined, undefined, []);
+    visit(program, undefined, undefined, undefined);
     return fns;
 }
 
-// Functions whose keys differ only by #n are compared as one group: the base sizes, largest first, against HEAD's.
+// Functions whose keys differ only by #n cannot be told apart. They pass only when HEAD has the same list of sizes in
+// the same order (an untouched file part); any other change to them fails, to be checked by hand.
 const groupOf = (key) => key.replace(/#\d+(?=>|$)/g, '');
 
 // Rows {function, baseN, headN, result}; a result starting with FAIL is a base cache that HEAD lost or shrank.
@@ -232,7 +241,7 @@ function compareMemo(baseFns, headFns) {
     const mergedBase = new Set();
     for (const [key, fn] of baseFns) {
         if (fn.size === null || !fn.bind?.endsWith('Impl') || fn.bind === 'Impl' || headFns.has(headKey(key))) continue;
-        const callers = [...baseFns].filter(([k, f]) => k !== key && f.parent === fn.parent && f.refs.has(fn.bind) && headFns.has(headKey(k))).map(([k]) => k);
+        const callers = [...baseFns].filter(([k, f]) => k !== key && f.parent === fn.parent && f.calls.has(fn.bind) && headFns.has(headKey(k))).map(([k]) => k);
         if (callers.length === 1) {
             renames.set(key, headKey(callers[0]));
             mergedBase.add(callers[0]);
@@ -269,11 +278,13 @@ function compareMemo(baseFns, headFns) {
             else rows.push({function: label, baseN, headN, result: headN === baseN ? 'same' : 'larger'});
             continue;
         }
-        const baseSizes = baseList.map((e) => e.size).sort((x, y) => y - x);
-        const headSizes = headList.map((e) => e.size).filter((n) => n !== null).sort((x, y) => y - x);
-        const lost = baseSizes.some((n, i) => !(headSizes[i] >= n));
-        rows.push({function: `${target} (${baseList.length} at base, ${headList.length} at HEAD, compared as a group)`, baseN: baseSizes.join('+'), headN: headSizes.join('+') || null,
-            result: lost ? 'FAIL: fewer memoized functions or smaller caches in this group at HEAD' : 'same or larger as a group'});
+        // Every base function of the group, memoized or not, in source order, against HEAD's.
+        const baseAll = [...baseFns].filter(([k]) => groupOf(headKey(k)) === target).map(([, f]) => f.size);
+        const headAll = headList.map((e) => e.size);
+        const same = baseAll.length === headAll.length && baseAll.every((n, i) => n === headAll[i]);
+        const show = (list) => list.map((n) => n ?? '-').join(', ');
+        rows.push({function: `${target} (${baseAll.length} functions share this name at base, ${headAll.length} at HEAD)`, baseN: show(baseAll), headN: show(headAll),
+            result: same ? 'same, in the same order' : 'FAIL: functions that share this name changed; they cannot be told apart, so check them by hand'});
     }
     for (const [group, list] of headGroups) {
         if (matched.has(group)) continue;
