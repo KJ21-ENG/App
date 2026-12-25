@@ -5,7 +5,8 @@
 # cspell.yml, test.yml (Jest in 16 shards, as upstream, and Storybook), bunTests.yml, unused-styles.yml,
 # checkValidateCodeTerminology.yml and validateGithubActions.yml (only when the head changes a path in that
 # workflow's trigger, as upstream; otherwise the job passes without building), plus a per-target count of @typescript-eslint/no-unsafe-type-assertion checked
-# against a control file with a known non-zero count. An optional job builds the web app (staging API through the
+# against a control file with a known non-zero count, and a memo cache size comparison per function (base vs head,
+# in the React Compiler job) that upstream does not have. An optional job builds the web app (staging API through the
 # web proxy) and uploads dist/ as the web-build artifact, for QA videos from a hosted build. With counts_only, only
 # validate, counts and result run: the per-target counts and flagged lines, for planning on an unchanged base.
 # Not mirrored: reassurePerformanceTests.yml (too heavy for the fork's runners); native builds (testBuild.yml,
@@ -170,6 +171,15 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      - name: Trusted helper
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .seatbelt-trusted
+          sparse-checkout: ops/seatbelt-final-ci
+          persist-credentials: false
+      - name: Move helper out of the workspace
+        run: cp .seatbelt-trusted/ops/seatbelt-final-ci/seatbelt-final-ci.mjs "$RUNNER_TEMP/" && rm -rf .seatbelt-trusted
       - uses: ./.github/actions/composite/setupNode
       - name: Comparison base
         id: base
@@ -183,6 +193,23 @@ jobs:
         env:
           CI: false
           BASE: ${{ steps.base.outputs.base }}
+      # check-changed compares lost caching only between functions with the same name, so an unwrap (FooImpl's body
+      # moved into Foo) is never compared. This compiles each changed file at the base and at the head with the
+      # head's compiler and fails when a function cached at the base has no memoized match or a smaller memo cache
+      # at the head. It runs even when check-changed failed, so both results show.
+      - name: Compare memo cache sizes with the base
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: node "$RUNNER_TEMP/seatbelt-final-ci.mjs" memo-sizes "$BASE" "$RUNNER_TEMP/memo-sizes.json"
+      - name: Upload memo cache sizes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: seatbelt-final-memo-sizes
+          path: ${{ runner.temp }}/memo-sizes.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   knip:
     name: Compare knip issues against main
