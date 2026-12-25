@@ -13,6 +13,7 @@ import * as FormActions from '@libs/actions/FormActions';
 import type * as FormActionsModule from '@libs/actions/FormActions';
 import * as Browser from '@libs/Browser';
 import ComposerFocusManager from '@libs/ComposerFocusManager';
+import getPlatform from '@libs/getPlatform';
 import TransitionTracker from '@libs/Navigation/TransitionTracker';
 import {setHasRadio} from '@libs/NetworkState';
 import Visibility from '@libs/Visibility';
@@ -21,6 +22,7 @@ import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 import type {Form} from '@src/types/form';
 import type {ErrorFields} from '@src/types/onyx/OnyxCommon';
+import KeyboardUtils from '@src/utils/keyboard';
 
 import React from 'react';
 import {View} from 'react-native';
@@ -81,6 +83,11 @@ jest.mock('@hooks/usePressLoading', () =>
         },
     })),
 );
+
+jest.mock('@libs/getPlatform', () => ({
+    __esModule: true,
+    default: jest.fn(() => 'web'),
+}));
 
 jest.mock('@src/utils/keyboard', () => ({
     dismiss: jest.fn(() => Promise.resolve()),
@@ -200,6 +207,53 @@ describe('FormProvider', () => {
         fireEvent.press(screen.getByTestId('mock-submit-button'));
 
         expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    describe('while the keyboard is closing', () => {
+        const pressSubmitWithOpenKeyboard = async (platform: ReturnType<typeof getPlatform>) => {
+            const onSubmit = jest.fn();
+            const {promise: keyboardHidden, resolve: hideKeyboard} = Promise.withResolvers<void>();
+            jest.mocked(getPlatform).mockReturnValue(platform);
+            jest.mocked(KeyboardUtils.dismiss).mockReturnValueOnce(keyboardHidden);
+
+            render(
+                <FormProvider
+                    formID={FORM_ID as FormProviderProps<typeof FORM_ID>['formID']}
+                    submitButtonText="Submit"
+                    validate={() => ({})}
+                    onSubmit={onSubmit}
+                >
+                    {null}
+                </FormProvider>,
+            );
+            await waitForBatchedUpdatesWithAct();
+            fireEvent.press(screen.getByTestId('mock-submit-button'));
+            await waitForBatchedUpdatesWithAct();
+
+            return {onSubmit, hideKeyboard};
+        };
+
+        afterEach(() => {
+            jest.mocked(getPlatform).mockReturnValue(CONST.PLATFORM.WEB);
+        });
+
+        it('submits right away on iOS and still dismisses the keyboard', async () => {
+            const {onSubmit} = await pressSubmitWithOpenKeyboard(CONST.PLATFORM.IOS);
+
+            expect(KeyboardUtils.dismiss).toHaveBeenCalledTimes(1);
+            expect(onSubmit).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([CONST.PLATFORM.ANDROID, CONST.PLATFORM.WEB])('waits until the keyboard is hidden on %s', async (platform) => {
+            const {onSubmit, hideKeyboard} = await pressSubmitWithOpenKeyboard(platform);
+
+            expect(onSubmit).not.toHaveBeenCalled();
+
+            hideKeyboard();
+            await waitForBatchedUpdatesWithAct();
+
+            expect(onSubmit).toHaveBeenCalledTimes(1);
+        });
     });
 
     describe('onSubmitWhenOffline', () => {
