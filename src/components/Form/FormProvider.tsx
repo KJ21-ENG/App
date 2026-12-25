@@ -13,6 +13,7 @@ import usePressLoading from '@hooks/usePressLoading';
 import {isSafari} from '@libs/Browser';
 import ComposerFocusManager from '@libs/ComposerFocusManager';
 import {getLatestErrorMessage} from '@libs/ErrorUtils';
+import getPlatform from '@libs/getPlatform';
 import TransitionTracker from '@libs/Navigation/TransitionTracker';
 import type {CancelHandle} from '@libs/Navigation/TransitionTracker';
 import {getIsOffline} from '@libs/NetworkState';
@@ -119,7 +120,7 @@ type FormProviderProps<TFormID extends OnyxFormKey = OnyxFormKey> = FormProps<TF
 
     /**
      * Controls how keyboard dismissal interacts with form submission.
-     * - `DISMISS_THEN_SUBMIT` (default): waits for the keyboard to fully dismiss before calling `onSubmit`.
+     * - `DISMISS_THEN_SUBMIT` (default): waits for the keyboard to fully dismiss before calling `onSubmit`. On iOS it starts dismissing the keyboard and calls `onSubmit` right away.
      * - `SUBMIT_AND_DISMISS`: calls `onSubmit` immediately while dismissing the keyboard in parallel via `dismissKeyboardAndExecute`.
      * - `SUBMIT_ONLY`: calls `onSubmit` immediately without any keyboard dismissal (navigation handles keyboard cleanup).
      */
@@ -360,7 +361,12 @@ function FormProvider({
 
             const runSubmit = () => {
                 if (keyboardSubmitBehavior === CONST.KEYBOARD_SUBMIT_BEHAVIOR.DISMISS_THEN_SUBMIT) {
-                    return KeyboardUtils.dismiss().then(() => onSubmit(trimmedStringValues));
+                    const keyboardDismissal = KeyboardUtils.dismiss();
+                    // iOS reports the keyboard as hidden only after its whole closing animation (about 400 ms), which can run alongside the page transition
+                    if (getPlatform() === CONST.PLATFORM.IOS) {
+                        return onSubmit(trimmedStringValues);
+                    }
+                    return keyboardDismissal.then(() => onSubmit(trimmedStringValues));
                 }
                 if (keyboardSubmitBehavior === CONST.KEYBOARD_SUBMIT_BEHAVIOR.SUBMIT_AND_DISMISS) {
                     return KeyboardUtils.dismissKeyboardAndExecute(() => onSubmit(trimmedStringValues));
