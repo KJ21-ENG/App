@@ -14,8 +14,9 @@
 //   memo-sizes <base> <out.json>                   compile each changed .ts/.tsx file at the base and at HEAD with the
 //                                                  head's oxc-transform-react and React Compiler config, and compare the
 //                                                  memo cache size N of `const $ = _c(N)` per function; exit 1 if a
-//                                                  function cached at the base has no compiled match at HEAD or a
-//                                                  smaller N. Adds the table to GITHUB_STEP_SUMMARY.
+//                                                  function cached at the base has no memoized match at HEAD, a
+//                                                  smaller N, or the base file does not compile. Adds the table to
+//                                                  GITHUB_STEP_SUMMARY.
 import {spawnSync} from 'node:child_process';
 import {appendFileSync, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -105,19 +106,23 @@ function counts(paths, report) {
 }
 
 // Expensify's react-compiler-compliance-check compares lost caching only between functions with the same name
-// (scripts/utils/findLostCacheGuards.ts), so an unwrap that deletes `FooImpl` and moves its body into `Foo` is never
-// compared. memo-sizes compiles both versions the way that file's compile() does, with the head's compiler for both,
-// and reads the memo cache size of every compiled function: a function the compiler memoizes starts with
-// `const $ = _c(N)`, N being its number of cache slots. A base `FooImpl` with no `FooImpl` at HEAD is compared with
-// HEAD's `Foo`, and the base wrapper `Foo` is then listed as merged, not compared.
+// (scripts/utils/findLostCacheGuards.ts), so an unwrap that deletes `FooImpl` and moves its body into its generic
+// wrapper is never compared. memo-sizes compiles both versions the way that file's compile() does, with the head's
+// compiler for both, and reads the memo cache size of every compiled function: a function the compiler memoizes
+// starts with `const $ = _c(N)`, N being its number of cache slots. Functions are keyed by name inside their parent
+// functions (`Outer>inner`), so a nested function never stands in for a top-level one. A memoized base `FooImpl` that
+// HEAD no longer has is compared with its wrapper: the one base function next to it that calls it and that HEAD still
+// has (useDebounceImpl's wrapper is useDebounceWithControls). The wrapper's own base cache is listed as merged.
 const MEMO_FILE = /\.tsx?$/;
 const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'ObjectMethod', 'ClassMethod']);
 const AST_SKIP_KEYS = new Set(['loc', 'start', 'end', 'extra', 'leadingComments', 'trailingComments', 'innerComments', 'comments']);
 
-// Paths the compliance check and lint never compile (config/reactCompiler/checkWithOxc.mjs shouldSkipReactCompiler).
-const skipMemoPath = (p) => p.startsWith('tests/') || p.includes('/tests/') || p.includes('node_modules/');
+// Paths the compliance check and lint never compile (config/reactCompiler/checkWithOxc.mjs shouldSkipReactCompiler),
+// and files the compiler does not read. Each side of a rename is judged on its own path.
+const memoPath = (p) => Boolean(p) && MEMO_FILE.test(p) && !p.endsWith('.d.ts') && !(p.startsWith('tests/') || p.includes('/tests/') || p.includes('node_modules/'));
 
-// Changed .ts/.tsx files as {path, basePath}; basePath is null for an added file, path null for a deleted one.
+// Changed files as {path, basePath}, each null when that side is not a compiled .ts/.tsx file (added, deleted, or
+// renamed into or out of tests/).
 function memoChangedFiles(base) {
     const r = spawnSync('git', ['diff', '--name-status', '-z', '-M', '--diff-filter=ADMR', base, 'HEAD'], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024});
     if (r.status !== 0) throw new Error(`git diff failed: ${r.stderr}`);
@@ -125,10 +130,18 @@ function memoChangedFiles(base) {
     const files = [];
     for (let i = 0; i < parts.length; ) {
         const status = parts[i++];
-        const entry = status.startsWith('R') ? {basePath: parts[i++], path: parts[i++]} : {basePath: status === 'A' ? null : parts[i], path: status === 'D' ? null : parts[i]};
-        if (!status.startsWith('R')) i++;
-        const paths = [entry.basePath, entry.path].filter(Boolean);
-        if (paths.some((p) => MEMO_FILE.test(p) && !p.endsWith('.d.ts')) && !paths.every(skipMemoPath)) files.push(entry);
+        let basePath;
+        let path;
+        if (status.startsWith('R')) {
+            basePath = parts[i++];
+            path = parts[i++];
+        } else {
+            basePath = status === 'A' ? null : parts[i];
+            path = status === 'D' ? null : parts[i];
+            i++;
+        }
+        const entry = {basePath: memoPath(basePath) ? basePath : null, path: memoPath(path) ? path : null};
+        if (entry.basePath || entry.path) files.push(entry);
     }
     return files;
 }
@@ -141,7 +154,6 @@ async function loadCompiler() {
     const config = req('./config/babel/oxcReactCompilerConfig.js');
     // Same call as compile() in scripts/utils/findLostCacheGuards.ts: undefined when the transform fails.
     const compile = (source, path) => {
-        if (!MEMO_FILE.test(path) || path.endsWith('.d.ts')) return undefined;
         try {
             const out = transformSync(resolve(path), source, {lang: path.endsWith('.tsx') ? 'tsx' : 'ts', reactCompiler: config()});
             return out.fatal || !out.code ? undefined : out.code;
@@ -161,61 +173,84 @@ function cacheSize(fn, cacheFn) {
     return arg?.type === 'NumericLiteral' ? arg.value : null;
 }
 
-// Every function in the compiled output, named as findLostCacheGuards names them, as Map<name, N | null>.
-// A repeated name gets #2, #3 in source order.
+// Every function in the compiled output as Map<key, {name, parent, size, refs}>: key is `Parent>name` (names as
+// findLostCacheGuards gives them; a repeated key gets #2, #3 in source order), size is N or null, refs the identifiers
+// used inside it.
 function memoFunctions(code, parse) {
     const program = parse(code, {sourceType: 'module'}).program;
     const runtime = program.body.find((s) => s.type === 'ImportDeclaration' && s.source.value === 'react/compiler-runtime');
     const cacheFn = runtime?.specifiers.find((s) => s.type === 'ImportSpecifier' && (s.imported.name ?? s.imported.value) === 'c')?.local.name ?? '_c';
     const fns = new Map();
-    const visit = (node, hint) => {
+    const visit = (node, hint, parent, open) => {
         let childHint = hint;
+        let childParent = parent;
+        let childOpen = open;
+        if (node.type === 'Identifier') for (const fn of open) fn.refs.add(node.name);
         if (FUNCTION_TYPES.has(node.type)) {
             const name = node.id?.name ?? (node.key?.type === 'Identifier' ? node.key.name : undefined) ?? hint ?? '<anonymous>';
-            let key = name;
-            for (let n = 2; fns.has(key); n++) key = `${name}#${n}`;
-            fns.set(key, cacheSize(node, cacheFn));
+            const base = parent ? `${parent}>${name}` : name;
+            let key = base;
+            for (let n = 2; fns.has(key); n++) key = `${base}#${n}`;
+            const fn = {name, parent, size: cacheSize(node, cacheFn), refs: new Set()};
+            fns.set(key, fn);
             childHint = undefined;
+            childParent = key;
+            childOpen = [...open, fn];
         } else if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier') {
             childHint = node.id.name;
         } else if (node.type === 'ExportDefaultDeclaration') {
             childHint = 'default';
         }
-        for (const [key, value] of Object.entries(node)) {
-            if (AST_SKIP_KEYS.has(key) || !value || typeof value !== 'object') continue;
-            for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child.type === 'string') visit(child, childHint);
+        for (const [k, value] of Object.entries(node)) {
+            if (AST_SKIP_KEYS.has(k) || !value || typeof value !== 'object') continue;
+            for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child.type === 'string') visit(child, childHint, childParent, childOpen);
         }
     };
-    visit(program, undefined);
+    visit(program, undefined, undefined, []);
     return fns;
 }
 
-// Rows {function, head, base, headN, baseN, result}; result FAIL for a base cache that HEAD lost or shrank.
+// Rows {function, head, baseN, headN, result}; a result starting with FAIL is a base cache that HEAD lost or shrank.
 function compareMemo(baseFns, headFns) {
     const rows = [];
-    const matched = new Set();
-    const merged = new Set();
-    const implTarget = (name) => (name.length > 4 && name.endsWith('Impl') && !headFns.has(name) ? name.slice(0, -4) : null);
-    for (const [name, baseN] of baseFns) {
-        if (baseN !== null && implTarget(name)) merged.add(implTarget(name));
+    // Base key -> HEAD key for each removed memoized `...Impl` with exactly one caller next to it that HEAD still has.
+    const renames = new Map();
+    const unmatchedImpl = new Map();
+    for (const [key, fn] of baseFns) {
+        if (fn.size === null || !fn.name.endsWith('Impl') || fn.name === 'Impl' || headFns.has(key)) continue;
+        const callers = [...baseFns].filter(([k, f]) => k !== key && f.parent === fn.parent && f.refs.has(fn.name) && headFns.has(k)).map(([k]) => k);
+        if (callers.length === 1) renames.set(key, callers[0]);
+        else unmatchedImpl.set(key, callers.length ? `FAIL: ${fn.name} removed and ${callers.join(', ')} all called it; cannot tell which holds its body` : `FAIL: no ${key} at HEAD, and no remaining base function next to it called it`);
     }
-    for (const [name, baseN] of baseFns) {
-        if (baseN === null) continue;
-        const headName = implTarget(name) ?? name;
-        if (merged.has(name) && headName === name) {
-            rows.push({function: name, head: name, baseN, headN: headFns.get(name) ?? null, result: `merged: HEAD ${name} holds the body of ${name}Impl`});
+    // A key inside a renamed function moves with it (`FooImpl>inner` -> `Foo>inner`).
+    const headKey = (key) => {
+        for (const [from, to] of renames) if (key === from || key.startsWith(`${from}>`)) return to + key.slice(from.length);
+        return key;
+    };
+    const merged = new Set(renames.values());
+    const matched = new Set();
+    for (const [key, fn] of baseFns) {
+        if (fn.size === null) continue;
+        const baseN = fn.size;
+        if (unmatchedImpl.has(key)) {
+            rows.push({function: key, head: null, baseN, headN: null, result: unmatchedImpl.get(key)});
             continue;
         }
-        matched.add(headName);
-        const headN = headFns.get(headName);
-        const label = headName === name ? name : `${name} -> ${headName}`;
-        if (headN === undefined) rows.push({function: label, head: headName, baseN, headN: null, result: `FAIL: no ${headName} at HEAD`});
-        else if (headN === null) rows.push({function: label, head: headName, baseN, headN: null, result: `FAIL: ${headName} is not memoized at HEAD`});
-        else if (headN < baseN) rows.push({function: label, head: headName, baseN, headN, result: `FAIL: cache shrank from ${baseN} to ${headN}`});
-        else rows.push({function: label, head: headName, baseN, headN, result: headN === baseN ? 'same' : 'larger'});
+        const target = headKey(key);
+        if (merged.has(key) && target === key) {
+            rows.push({function: key, head: key, baseN, headN: headFns.get(key)?.size ?? null, result: 'merged: the wrapper\'s own base cache; HEAD holds the Impl body here'});
+            continue;
+        }
+        matched.add(target);
+        const headN = headFns.get(target)?.size;
+        const label = target === key ? key : `${key} -> ${target}`;
+        if (headN === undefined) rows.push({function: label, head: target, baseN, headN: null, result: `FAIL: no ${target} at HEAD`});
+        else if (headN === null) rows.push({function: label, head: target, baseN, headN: null, result: `FAIL: ${target} is not memoized at HEAD`});
+        else if (headN < baseN) rows.push({function: label, head: target, baseN, headN, result: `FAIL: cache shrank from ${baseN} to ${headN}`});
+        else rows.push({function: label, head: target, baseN, headN, result: headN === baseN ? 'same' : 'larger'});
     }
-    for (const [name, headN] of headFns) {
-        if (headN !== null && !matched.has(name) && !merged.has(name)) rows.push({function: name, head: name, baseN: null, headN, result: 'new at HEAD'});
+    for (const [key, fn] of headFns) {
+        if (fn.size !== null && !matched.has(key) && !merged.has(key)) rows.push({function: key, head: key, baseN: null, headN: fn.size, result: 'new at HEAD'});
     }
     return rows;
 }
@@ -224,19 +259,19 @@ async function memoSizes(base, outPath) {
     const {compile, parse, version} = await loadCompiler();
     const files = [];
     for (const {path, basePath} of memoChangedFiles(base)) {
-        let baseSource;
+        let baseCode;
         if (basePath) {
             const r = spawnSync('git', ['show', `${base}:${basePath}`], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024});
             if (r.status !== 0) throw new Error(`git show ${base}:${basePath} failed: ${r.stderr}`);
-            baseSource = r.stdout;
+            baseCode = compile(r.stdout, basePath);
         }
-        const baseCode = basePath ? compile(baseSource, basePath) : undefined;
         const headCode = path ? compile(readFileSync(path, 'utf8'), path) : undefined;
         const baseFns = baseCode === undefined ? new Map() : memoFunctions(baseCode, parse);
         const headFns = headCode === undefined ? new Map() : memoFunctions(headCode, parse);
         const rows = compareMemo(baseFns, headFns);
-        const note = [basePath && baseCode === undefined ? 'base does not compile' : null, path && headCode === undefined ? 'HEAD does not compile' : null, !path ? 'deleted at HEAD' : null, !basePath ? 'added at HEAD' : null]
-            .filter(Boolean).join('; ');
+        // A base file the compiler cannot read gives nothing to compare, so it must not pass as "no cache lost".
+        if (basePath && baseCode === undefined) rows.unshift({function: '(file)', head: null, baseN: null, headN: null, result: 'FAIL: the base version does not compile, so nothing can be compared'});
+        const note = [path && headCode === undefined ? 'HEAD does not compile' : null, !path ? 'gone at HEAD' : null, !basePath ? 'new at HEAD' : null].filter(Boolean).join('; ');
         files.push({path, basePath, note, rows});
     }
     const failures = files.flatMap((f) => f.rows.filter((r) => r.result.startsWith('FAIL')).map((r) => ({file: f.path ?? f.basePath, ...r})));
