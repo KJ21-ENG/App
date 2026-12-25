@@ -173,25 +173,30 @@ function cacheSize(fn, cacheFn) {
     return arg?.type === 'NumericLiteral' ? arg.value : null;
 }
 
-// Every function in the compiled output as Map<key, {name, parent, size, refs}>: key is `Parent>name` (names as
-// findLostCacheGuards gives them; a repeated key gets #2, #3 in source order), size is N or null, refs the identifiers
-// used inside it.
+// Every function in the compiled output as Map<key, {bind, parent, size, refs}>. key is `Parent>name`: the name as
+// findLostCacheGuards gives it, written `Var:Name` when a named function expression sits in a variable with another
+// name; a key that still repeats gets #2, #3 in source order. bind is the name other code calls it by, size is N or
+// null, refs the identifiers read inside it (not property names such as the `x` of `a.x` or `{x: 1}`).
 function memoFunctions(code, parse) {
     const program = parse(code, {sourceType: 'module'}).program;
     const runtime = program.body.find((s) => s.type === 'ImportDeclaration' && s.source.value === 'react/compiler-runtime');
     const cacheFn = runtime?.specifiers.find((s) => s.type === 'ImportSpecifier' && (s.imported.name ?? s.imported.value) === 'c')?.local.name ?? '_c';
     const fns = new Map();
+    const isPropertyName = (node, k) =>
+        !node.computed && ((k === 'property' && (node.type === 'MemberExpression' || node.type === 'OptionalMemberExpression')) || (k === 'key' && /Property|Method/.test(node.type)));
     const visit = (node, hint, parent, open) => {
         let childHint = hint;
         let childParent = parent;
         let childOpen = open;
         if (node.type === 'Identifier') for (const fn of open) fn.refs.add(node.name);
         if (FUNCTION_TYPES.has(node.type)) {
-            const name = node.id?.name ?? (node.key?.type === 'Identifier' ? node.key.name : undefined) ?? hint ?? '<anonymous>';
+            const own = node.id?.name ?? (node.key?.type === 'Identifier' ? node.key.name : undefined);
+            const name = own && hint && own !== hint && node.type !== 'FunctionDeclaration' ? `${hint}:${own}` : own ?? hint ?? '<anonymous>';
+            const bind = node.type === 'FunctionDeclaration' ? own : hint ?? own;
             const base = parent ? `${parent}>${name}` : name;
             let key = base;
             for (let n = 2; fns.has(key); n++) key = `${base}#${n}`;
-            const fn = {name, parent, size: cacheSize(node, cacheFn), refs: new Set()};
+            const fn = {bind, parent, size: cacheSize(node, cacheFn), refs: new Set()};
             fns.set(key, fn);
             childHint = undefined;
             childParent = key;
@@ -202,7 +207,7 @@ function memoFunctions(code, parse) {
             childHint = 'default';
         }
         for (const [k, value] of Object.entries(node)) {
-            if (AST_SKIP_KEYS.has(k) || !value || typeof value !== 'object') continue;
+            if (AST_SKIP_KEYS.has(k) || !value || typeof value !== 'object' || isPropertyName(node, k) || (k === 'id' && FUNCTION_TYPES.has(node.type))) continue;
             for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child.type === 'string') visit(child, childHint, childParent, childOpen);
         }
     };
@@ -210,47 +215,69 @@ function memoFunctions(code, parse) {
     return fns;
 }
 
-// Rows {function, head, baseN, headN, result}; a result starting with FAIL is a base cache that HEAD lost or shrank.
+// Functions whose keys differ only by #n are compared as one group: the base sizes, largest first, against HEAD's.
+const groupOf = (key) => key.replace(/#\d+(?=>|$)/g, '');
+
+// Rows {function, baseN, headN, result}; a result starting with FAIL is a base cache that HEAD lost or shrank.
 function compareMemo(baseFns, headFns) {
     const rows = [];
-    // Base key -> HEAD key for each removed memoized `...Impl` with exactly one caller next to it that HEAD still has.
+    // Base key prefix -> HEAD key, for each removed memoized `...Impl` with exactly one caller next to it that HEAD
+    // still has. Base keys come parents first, so a nested Impl is looked up under its parent's HEAD key.
     const renames = new Map();
-    const unmatchedImpl = new Map();
-    for (const [key, fn] of baseFns) {
-        if (fn.size === null || !fn.name.endsWith('Impl') || fn.name === 'Impl' || headFns.has(key)) continue;
-        const callers = [...baseFns].filter(([k, f]) => k !== key && f.parent === fn.parent && f.refs.has(fn.name) && headFns.has(k)).map(([k]) => k);
-        if (callers.length === 1) renames.set(key, callers[0]);
-        else unmatchedImpl.set(key, callers.length ? `FAIL: ${fn.name} removed and ${callers.join(', ')} all called it; cannot tell which holds its body` : `FAIL: no ${key} at HEAD, and no remaining base function next to it called it`);
-    }
-    // A key inside a renamed function moves with it (`FooImpl>inner` -> `Foo>inner`).
     const headKey = (key) => {
-        for (const [from, to] of renames) if (key === from || key.startsWith(`${from}>`)) return to + key.slice(from.length);
-        return key;
+        const from = [...renames.keys()].filter((f) => key === f || key.startsWith(`${f}>`)).sort((x, y) => y.length - x.length)[0];
+        return from === undefined ? key : renames.get(from) + key.slice(from.length);
     };
-    const merged = new Set(renames.values());
-    const matched = new Set();
+    const unmatchedImpl = new Map();
+    const mergedBase = new Set();
+    for (const [key, fn] of baseFns) {
+        if (fn.size === null || !fn.bind?.endsWith('Impl') || fn.bind === 'Impl' || headFns.has(headKey(key))) continue;
+        const callers = [...baseFns].filter(([k, f]) => k !== key && f.parent === fn.parent && f.refs.has(fn.bind) && headFns.has(headKey(k))).map(([k]) => k);
+        if (callers.length === 1) {
+            renames.set(key, headKey(callers[0]));
+            mergedBase.add(callers[0]);
+        } else {
+            unmatchedImpl.set(key, callers.length ? `FAIL: ${fn.bind} removed and ${callers.join(', ')} all call it; cannot tell which holds its body` : `FAIL: no ${headKey(key)} at HEAD, and no remaining base function next to it calls it`);
+        }
+    }
+    const mergedHead = new Set(renames.values());
+    const headGroups = new Map();
+    for (const [key, fn] of headFns) headGroups.set(groupOf(key), [...(headGroups.get(groupOf(key)) ?? []), {key, size: fn.size}]);
+    const baseGroups = new Map();
     for (const [key, fn] of baseFns) {
         if (fn.size === null) continue;
-        const baseN = fn.size;
         if (unmatchedImpl.has(key)) {
-            rows.push({function: key, head: null, baseN, headN: null, result: unmatchedImpl.get(key)});
-            continue;
+            rows.push({function: key, baseN: fn.size, headN: null, result: unmatchedImpl.get(key)});
+        } else if (mergedBase.has(key)) {
+            rows.push({function: key, baseN: fn.size, headN: headFns.get(headKey(key))?.size ?? null, result: 'merged: the wrapper\'s own base cache; HEAD holds the Impl body here'});
+        } else {
+            const target = groupOf(headKey(key));
+            baseGroups.set(target, [...(baseGroups.get(target) ?? []), {key, size: fn.size}]);
         }
-        const target = headKey(key);
-        if (merged.has(key) && target === key) {
-            rows.push({function: key, head: key, baseN, headN: headFns.get(key)?.size ?? null, result: 'merged: the wrapper\'s own base cache; HEAD holds the Impl body here'});
-            continue;
-        }
-        matched.add(target);
-        const headN = headFns.get(target)?.size;
-        const label = target === key ? key : `${key} -> ${target}`;
-        if (headN === undefined) rows.push({function: label, head: target, baseN, headN: null, result: `FAIL: no ${target} at HEAD`});
-        else if (headN === null) rows.push({function: label, head: target, baseN, headN: null, result: `FAIL: ${target} is not memoized at HEAD`});
-        else if (headN < baseN) rows.push({function: label, head: target, baseN, headN, result: `FAIL: cache shrank from ${baseN} to ${headN}`});
-        else rows.push({function: label, head: target, baseN, headN, result: headN === baseN ? 'same' : 'larger'});
     }
-    for (const [key, fn] of headFns) {
-        if (fn.size !== null && !matched.has(key) && !merged.has(key)) rows.push({function: key, head: key, baseN: null, headN: fn.size, result: 'new at HEAD'});
+    const matched = new Set();
+    for (const [target, baseList] of baseGroups) {
+        matched.add(target);
+        const headList = headGroups.get(target) ?? [];
+        if (baseList.length === 1 && headList.length <= 1) {
+            const {key, size: baseN} = baseList[0];
+            const headN = headList[0]?.size;
+            const label = groupOf(key) === target ? key : `${key} -> ${headList[0]?.key ?? target}`;
+            if (headN === undefined) rows.push({function: label, baseN, headN: null, result: `FAIL: no ${target} at HEAD`});
+            else if (headN === null) rows.push({function: label, baseN, headN: null, result: `FAIL: ${target} is not memoized at HEAD`});
+            else if (headN < baseN) rows.push({function: label, baseN, headN, result: `FAIL: cache shrank from ${baseN} to ${headN}`});
+            else rows.push({function: label, baseN, headN, result: headN === baseN ? 'same' : 'larger'});
+            continue;
+        }
+        const baseSizes = baseList.map((e) => e.size).sort((x, y) => y - x);
+        const headSizes = headList.map((e) => e.size).filter((n) => n !== null).sort((x, y) => y - x);
+        const lost = baseSizes.some((n, i) => !(headSizes[i] >= n));
+        rows.push({function: `${target} (${baseList.length} at base, ${headList.length} at HEAD, compared as a group)`, baseN: baseSizes.join('+'), headN: headSizes.join('+') || null,
+            result: lost ? 'FAIL: fewer memoized functions or smaller caches in this group at HEAD' : 'same or larger as a group'});
+    }
+    for (const [group, list] of headGroups) {
+        if (matched.has(group)) continue;
+        for (const {key, size} of list) if (size !== null && !mergedHead.has(key)) rows.push({function: key, baseN: null, headN: size, result: 'new at HEAD'});
     }
     return rows;
 }
