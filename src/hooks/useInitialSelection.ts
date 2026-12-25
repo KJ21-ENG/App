@@ -40,13 +40,11 @@ function useInitialSelection<T>(selection: T, options: UseInitialSelectionOption
         updateInitialSelection(latestSelectionRef.current);
     }, [isVisible]);
 
-    useFocusEffect(() => {
-        if (!resetOnFocus) {
-            return;
-        }
-
-        updateInitialSelection(latestSelectionRef.current);
-    });
+    if (resetOnFocus) {
+        useFocusEffect(() => {
+            updateInitialSelection(latestSelectionRef.current);
+        });
+    }
 
     return initialSelection;
 }
