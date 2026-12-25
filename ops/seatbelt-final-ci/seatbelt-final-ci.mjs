@@ -179,12 +179,23 @@ function cacheSize(fn, cacheFn) {
 // name, or after the object key it sits under; a key that still repeats gets #2, #3 in source order. bind is the name
 // other code calls it by, size is N or null, calls the names the function itself (not a function inside it) calls or
 // renders: `name(...)`, `_jsx(name, ...)` or `createElement(name, ...)`. A name only passed along, as in
-// `{component: FooImpl}`, is not a call.
+// `{component: FooImpl}`, is not a call. locals are the names the function declares itself (parameters, variables,
+// inner function and class names): a call to one of them is not a call to an outer function of that name.
 function memoFunctions(code, parse) {
     const program = parse(code, {sourceType: 'module'}).program;
     const runtime = program.body.find((s) => s.type === 'ImportDeclaration' && s.source.value === 'react/compiler-runtime');
     const cacheFn = runtime?.specifiers.find((s) => s.type === 'ImportSpecifier' && (s.imported.name ?? s.imported.value) === 'c')?.local.name ?? '_c';
     const fns = new Map();
+    // Names bound by a parameter or declaration pattern (`a`, `{a, b: c}`, `[a, ...b]`, `a = 1`).
+    const patternNames = (p, out) => {
+        if (!p) return out;
+        if (p.type === 'Identifier') out.add(p.name);
+        else if (p.type === 'ObjectPattern') for (const prop of p.properties) patternNames(prop.type === 'RestElement' ? prop.argument : prop.value, out);
+        else if (p.type === 'ArrayPattern') for (const el of p.elements) patternNames(el, out);
+        else if (p.type === 'AssignmentPattern') patternNames(p.left, out);
+        else if (p.type === 'RestElement') patternNames(p.argument, out);
+        return out;
+    };
     const calleeName = (c) => (c?.type === 'Identifier' ? c.name : c?.type === 'MemberExpression' && !c.computed ? c.property.name : undefined);
     const visit = (node, hint, parent, current) => {
         let childHint = hint;
@@ -195,6 +206,9 @@ function memoFunctions(code, parse) {
             if (node.callee.type === 'Identifier') current.calls.add(node.callee.name);
             if ((callee?.startsWith('_jsx') || callee === 'jsx' || callee === 'jsxs' || callee === 'createElement') && node.arguments[0]?.type === 'Identifier') current.calls.add(node.arguments[0].name);
         }
+        if (current && node.type === 'VariableDeclarator') patternNames(node.id, current.locals);
+        if (current && (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') && node.id) current.locals.add(node.id.name);
+        if (current && node.type === 'CatchClause') patternNames(node.param, current.locals);
         if (FUNCTION_TYPES.has(node.type)) {
             const own = node.id?.name ?? (node.key?.type === 'Identifier' ? node.key.name : undefined);
             const name = own && hint && own !== hint && node.type !== 'FunctionDeclaration' ? `${hint}:${own}` : own ?? hint ?? '<anonymous>';
@@ -202,7 +216,10 @@ function memoFunctions(code, parse) {
             const base = parent ? `${parent}>${name}` : name;
             let key = base;
             for (let n = 2; fns.has(key); n++) key = `${base}#${n}`;
-            const fn = {bind, parent, size: cacheSize(node, cacheFn), calls: new Set()};
+            const fn = {bind, parent, size: cacheSize(node, cacheFn), calls: new Set(), locals: new Set()};
+            for (const param of node.params) patternNames(param, fn.locals);
+            // A named function expression's own name is visible only inside it.
+            if (node.type === 'FunctionExpression' && node.id) fn.locals.add(node.id.name);
             fns.set(key, fn);
             childHint = undefined;
             childParent = key;
@@ -241,7 +258,7 @@ function compareMemo(baseFns, headFns) {
     const mergedBase = new Set();
     for (const [key, fn] of baseFns) {
         if (fn.size === null || !fn.bind?.endsWith('Impl') || fn.bind === 'Impl' || headFns.has(headKey(key))) continue;
-        const callers = [...baseFns].filter(([k, f]) => k !== key && f.parent === fn.parent && f.calls.has(fn.bind) && headFns.has(headKey(k))).map(([k]) => k);
+        const callers = [...baseFns].filter(([k, f]) => k !== key && f.parent === fn.parent && f.calls.has(fn.bind) && !f.locals.has(fn.bind) && headFns.has(headKey(k))).map(([k]) => k);
         if (callers.length === 1) {
             renames.set(key, headKey(callers[0]));
             mergedBase.add(callers[0]);
@@ -264,11 +281,20 @@ function compareMemo(baseFns, headFns) {
             baseGroups.set(target, [...(baseGroups.get(target) ?? []), {key, size: fn.size}]);
         }
     }
+    // Every base function that lands on a HEAD key, memoized or not, in source order. A key that is not unique at the
+    // base (or at HEAD) is never compared one to one: an unmemoized namesake could take the memoized one's place.
+    const baseByTarget = new Map();
+    for (const [key, fn] of baseFns) {
+        if (unmatchedImpl.has(key) || mergedBase.has(key)) continue;
+        const target = groupOf(headKey(key));
+        baseByTarget.set(target, [...(baseByTarget.get(target) ?? []), fn.size]);
+    }
     const matched = new Set();
     for (const [target, baseList] of baseGroups) {
         matched.add(target);
         const headList = headGroups.get(target) ?? [];
-        if (baseList.length === 1 && headList.length <= 1) {
+        const baseAll = baseByTarget.get(target) ?? [];
+        if (baseAll.length === 1 && headList.length <= 1) {
             const {key, size: baseN} = baseList[0];
             const headN = headList[0]?.size;
             const label = groupOf(key) === target ? key : `${key} -> ${headList[0]?.key ?? target}`;
@@ -278,8 +304,6 @@ function compareMemo(baseFns, headFns) {
             else rows.push({function: label, baseN, headN, result: headN === baseN ? 'same' : 'larger'});
             continue;
         }
-        // Every base function of the group, memoized or not, in source order, against HEAD's.
-        const baseAll = [...baseFns].filter(([k]) => groupOf(headKey(k)) === target).map(([, f]) => f.size);
         const headAll = headList.map((e) => e.size);
         const same = baseAll.length === headAll.length && baseAll.every((n, i) => n === headAll[i]);
         const show = (list) => list.map((n) => n ?? '-').join(', ');
