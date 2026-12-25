@@ -126,6 +126,21 @@ describe('fetchImage', () => {
             });
         });
 
+        it('uses the copy the browser saved instead of asking the server', async () => {
+            // Given a receipt image that the viewer already showed and saved
+            const webFetchImage = loadWebFetchImage();
+            const match = jest.fn(() => Promise.resolve(createMock<Response>({ok: true, blob: () => Promise.resolve(new Blob())})));
+            Object.defineProperty(global, 'caches', {value: {open: () => Promise.resolve({match})}, configurable: true});
+
+            // When it is needed for an edit
+            await webFetchImage(RECEIPT_URL, ENCRYPTED_TOKEN);
+            Reflect.deleteProperty(global, 'caches');
+
+            // Then no request is sent
+            expect(match).toHaveBeenCalledWith(RECEIPT_URL);
+            expect(mockFetch).not.toHaveBeenCalled();
+        });
+
         it('sends no token header to a host outside Expensify', async () => {
             // Given an image on a host that is not an Expensify server
             const webFetchImage = loadWebFetchImage();
