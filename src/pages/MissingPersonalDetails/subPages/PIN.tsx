@@ -3,6 +3,7 @@ import FormProvider from '@components/Form/FormProvider';
 import Text from '@components/Text';
 import ValidateCodeInput from '@components/ValidateCodeInput';
 
+import useAutoFocusInput from '@hooks/useAutoFocusInput';
 import {useMemoizedLazyExpensifyIcons} from '@hooks/useLazyAsset';
 import useLocalize from '@hooks/useLocalize';
 import useThemeStyles from '@hooks/useThemeStyles';
@@ -14,6 +15,9 @@ import type {CustomSubPageProps} from '@pages/MissingPersonalDetails/types';
 
 import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
+
+import type {ComponentRef} from 'react';
+import type {TextInput} from 'react-native';
 
 import React, {useState} from 'react';
 import {View} from 'react-native';
@@ -31,6 +35,7 @@ function PIN({onNext}: CustomSubPageProps) {
     const [enteredPIN, setEnteredPIN] = useState(savedPIN);
     const [confirmPIN, setConfirmPIN] = useState(savedPIN);
     const [error, setError] = useState('');
+    const {inputCallbackRef} = useAutoFocusInput();
 
     const handlePINChange = (value: string) => {
         setError('');
@@ -98,13 +103,15 @@ function PIN({onNext}: CustomSubPageProps) {
                 <View style={[styles.mv4, styles.ph11]}>
                     <ValidateCodeInput
                         key={`pin-${isConfirmStep}`}
+                        ref={(ref) => inputCallbackRef(ref as unknown as ComponentRef<typeof TextInput> | null)}
                         autoComplete={CONST.AUTO_COMPLETE_VARIANTS.OFF}
                         name="pin"
                         value={currentPIN}
                         maxLength={CONST.EXPENSIFY_CARD.PIN.LENGTH}
                         onChangeText={handlePINChange}
                         hasError={!!error}
-                        autoFocus
+                        // On arrival useAutoFocusInput focuses the field after the page transition. The other changes of this field happen on the same page, so there is no transition to wait for
+                        autoFocus={isConfirmStep || !!enteredPIN}
                         secureTextEntry={isPINHidden}
                     />
                     {!!error && <Text style={[styles.formError, styles.mt2]}>{error}</Text>}
