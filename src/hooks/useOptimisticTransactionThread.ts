@@ -5,6 +5,7 @@
  */
 import {setOptimisticTransactionThread} from '@libs/actions/Report';
 import getNonEmptyStringOnyxID from '@libs/getNonEmptyStringOnyxID';
+import getPlatform from '@libs/getPlatform';
 
 import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
@@ -14,6 +15,7 @@ import type {OnyxEntry} from 'react-native-onyx';
 
 import {useEffect} from 'react';
 
+import useNetwork from './useNetwork';
 import useOnyx from './useOnyx';
 
 function hasReportSelector(report: OnyxEntry<Report>) {
@@ -21,11 +23,16 @@ function hasReportSelector(report: OnyxEntry<Report>) {
 }
 
 function useOptimisticTransactionThread(report: OnyxEntry<Report>, reportActions: ReportAction[], transactionThreadReportID: string | undefined) {
+    const {isOffline} = useNetwork();
+    // The native report list puts back its scroll position a frame after the rows of the first answer are drawn, so the expense would jump once.
+    // Online, the native apps keep waiting for the answer as before.
+    const platform = getPlatform();
+    const canWriteThread = isOffline || (platform !== CONST.PLATFORM.ANDROID && platform !== CONST.PLATFORM.IOS);
     const [hasTransactionThreadReport] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT}${getNonEmptyStringOnyxID(transactionThreadReportID)}`, {selector: hasReportSelector});
 
     // An expense without a thread uses the fake ID, and the report page creates that thread itself.
     const missingTransactionThreadReportID =
-        !!transactionThreadReportID && transactionThreadReportID !== CONST.FAKE_REPORT_ID && !hasTransactionThreadReport ? transactionThreadReportID : undefined;
+        canWriteThread && !!transactionThreadReportID && transactionThreadReportID !== CONST.FAKE_REPORT_ID && !hasTransactionThreadReport ? transactionThreadReportID : undefined;
     const parentReportAction = missingTransactionThreadReportID ? reportActions.find((action) => action.childReportID === missingTransactionThreadReportID) : undefined;
     const parentReportActionID = parentReportAction?.reportActionID;
     const parentReportActionCreated = parentReportAction?.created;
