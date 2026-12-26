@@ -177,6 +177,16 @@ jobs:
           # Re.Pack has produced bundles that crashed on launch with JS minification enabled.
           sed -i '/extraPackagerArgs/s/"--minify", "true"/"--minify", "false"/' "$file"
           grep -q 'extraPackagerArgs.*"--minify", "false"' "$file"
+          # The legacy Metro project cannot reliably download the Hermes source.
+          # Use its locked npm compiler on both benchmark runners, never for an APK.
+          if [[ "$ANDROID_MODE" == benchmark && "$PACKAGER" == metro && "$file" == android/app/build.gradle ]]; then
+            compiler=node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
+            test -x "$compiler"
+            grep -Fq 'bundleTask.dependsOn(hermesCTask)' "$file"
+            sed -i '/bundleTask\.dependsOn(hermesCTask)/d; /^react {$/a\    hermesCommand = project.file("../../node_modules/hermes-compiler/hermesc/linux64-bin/hermesc").absolutePath' "$file"
+            grep -Fq 'hermesCommand = project.file(' "$file"
+            "$compiler" -version
+          fi
           git diff -- "$file" > "$RUNNER_TEMP/build-setting.diff"
           echo "GRADLE_FILE=$file" >> "$GITHUB_ENV"
           # Only the comparison gets a fixed debug ID. Its output is never published.
