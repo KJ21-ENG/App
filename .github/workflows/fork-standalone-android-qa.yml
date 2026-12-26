@@ -13,6 +13,15 @@ on:
         required: true
         default: true
         type: boolean
+      android_mode:
+        description: APK by default. Bundle requires a compatible APK. Benchmark only reports metrics.
+        type: choice
+        options: [apk, bundle, benchmark]
+        default: apk
+      base_sha:
+        description: Exact source SHA of the existing Android QA APK (bundle mode only)
+        type: string
+        default: ''
       build_web:
         description: Also produce web assets for physical Chrome mWeb QA
         required: true
@@ -25,13 +34,20 @@ permissions:
 jobs:
   android:
     if: inputs.build_android
+    strategy:
+      fail-fast: false
+      matrix:
+        method: ${{ fromJSON(inputs.android_mode == 'benchmark' && '["gradle","direct"]' || '["gradle"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 165
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
       SENTRY_DISABLE_AUTO_UPLOAD: "true"
       NODE_OPTIONS: --max-old-space-size=6144
-      # Supported native compatibility lane; avoids Re.Pack startup animation failure.
+      ANDROID_MODE: ${{ inputs.android_mode }}
+      BASE_SHA: ${{ inputs.base_sha }}
+      METHOD: ${{ matrix.method }}
+      # Older commits honor this variable. Newer commits always use Re.Pack.
       BUNDLER: metro
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
@@ -47,6 +63,50 @@ jobs:
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           printf 'java=%s\n' "$(tr -d '[:space:]' < .java-version)" >> "$GITHUB_OUTPUT"
+      - name: Check Android inputs before installing dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$ANDROID_MODE" in
+            apk|benchmark) [[ -z "$BASE_SHA" ]] || { echo 'base_sha is only for bundle mode'; exit 1; } ;;
+            bundle)
+              [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Provide the exact APK source SHA'; exit 1; }
+              git fetch --no-tags --depth=1 https://github.com/KJ21-ENG/App.git "$BASE_SHA"
+              python3 - <<'PY'
+          import os, pathlib, re, subprocess
+          base = os.environ['BASE_SHA']
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          if git('rev-parse', 'FETCH_HEAD').decode().strip() != base:
+              raise SystemExit('Unexpected base commit')
+          diff = git('diff', '--no-renames', '--raw', '-z', base, 'HEAD').split(b'\0')[:-1]
+          for meta, raw in zip(diff[::2], diff[1::2], strict=True):
+              path = pathlib.PurePosixPath(os.fsdecode(raw))
+              if not set(meta[1:].split()[:2]) <= {b'100644', b'100755', b'000000'}:
+                  raise SystemExit('Symlink or submodule changed. Build a full APK.')
+              if path.parts[0] in ('tests', 'docs') or path.suffix == '.md':
+                  continue
+              if (path.parts[0] != 'src' or path.suffix not in ('.ts', '.tsx', '.js', '.jsx')
+                      or re.search(r'(^|/)(specs?|codegen|Native[^/]*)/|(^|/)Native[A-Z]|NativeComponent\b', str(path), re.I)):
+                  raise SystemExit('Inputs outside app JavaScript changed. Build a full APK.')
+              changes = git('diff', '--no-ext-diff', '--no-textconv', '-U0', base, 'HEAD', '--', ':(literal)' + str(path))
+              if b'Binary files' in changes or re.search(
+                      rb'^[+-].*(?:codegenNative|TurboModule|require\s*\(|\.(?:png|jpe?g|webp|svg|gif|ttf|otf|mp[34]|wav|json)\b)', changes, re.M | re.I):
+                  raise SystemExit('Possible native interface or asset change. Build a full APK.')
+          PY
+              ;;
+            *) exit 1 ;;
+          esac
+          if grep -Eq 'bundler: (useMetro \? )?pluginMetro\(' rock.config.mjs; then
+            echo 'PACKAGER=metro' >> "$GITHUB_ENV"
+          elif grep -q 'bundler: pluginRepack(' rock.config.mjs; then
+            echo 'PACKAGER=repack' >> "$GITHUB_ENV"
+          elif [[ "$ANDROID_MODE" == apk ]]; then
+            echo 'PACKAGER=unknown' >> "$GITHUB_ENV"
+          else
+            echo 'Unknown Android bundler. Build a full APK.'
+            exit 1
+          fi
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
           node-version-file: .nvmrc
@@ -88,7 +148,138 @@ jobs:
               }
           }
           GRADLE
+      - name: Provide swap when the runner has room for native build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ $(awk '/SwapTotal:/ {print $2}' /proc/meminfo) -lt 8388608 ]]; then
+            dir=/
+            if [[ $(df -Pk /mnt | awk 'END {print $4}') -gt $(df -Pk / | awk 'END {print $4}') ]]; then dir=/mnt; fi
+            if [[ $(df -Pk "$dir" | awk 'END {print $4}') -gt 25165824 ]]; then
+              swap=$(sudo mktemp "$dir/qa-swap.XXXXXXXX")
+              sudo fallocate -l 12G "$swap"
+              sudo mkswap "$swap"
+              sudo swapon "$swap"
+            else
+              echo "::warning::Skipping extra swap to preserve build space"
+            fi
+          fi
+          free -h
+      - name: Set up non-minified QA bundle inputs
+        if: inputs.android_mode != 'apk'
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=android/app/build.gradle.kts
+          if [[ ! -f "$file" ]]; then file=android/app/build.gradle; fi
+          grep -q 'node_modules/rock/dist/src/bin.js' "$file"
+          grep -qx 'hermesEnabled=true' android/gradle.properties
+          # Re.Pack has produced bundles that crashed on launch with JS minification enabled.
+          sed -i '/extraPackagerArgs/s/"--minify", "true"/"--minify", "false"/' "$file"
+          grep -q 'extraPackagerArgs.*"--minify", "false"' "$file"
+          git diff -- "$file" > "$RUNNER_TEMP/build-setting.diff"
+          echo "GRADLE_FILE=$file" >> "$GITHUB_ENV"
+          # Only the comparison gets a fixed debug ID. Its output is never published.
+          plugin=config/repack/sentryDebugIdPlugin.mjs
+          if [[ "$ANDROID_MODE" == benchmark && "$PACKAGER" == repack && -f "$plugin" ]]; then
+            sed -i "s/debugId = randomUUID();/debugId = '00000000-0000-4000-8000-000000000001';/" "$plugin"
+            grep -q '00000000-0000-4000-8000-000000000001' "$plugin"
+          fi
+          echo "Comparing source $SOURCE_SHA with $PACKAGER ($METHOD)"
+      - name: Build the Android bundle with Gradle
+        if: inputs.android_mode != 'apk' && matrix.method == 'gradle'
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          ./gradlew :app:createBundleDevelopmentReleaseJsAndAssets \
+            --init-script "$RUNNER_TEMP/qa-signing.gradle" \
+            -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-daemon
+          echo "BUILD_SECONDS=$((SECONDS-start))" >> "$GITHUB_ENV"
+      - name: Benchmark direct Rock bundling and Hermes on a separate runner
+        if: inputs.android_mode == 'benchmark' && matrix.method == 'direct'
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          output="$PWD/android/app/build"
+          bundle="$output/generated/assets/react/developmentRelease/index.android.bundle"
+          assets="$output/generated/res/react/developmentRelease"
+          maps="$output/intermediates/sourcemaps/react/developmentRelease"
+          final="$output/generated/sourcemaps/react/developmentRelease"
+          mkdir -p "$(dirname "$bundle")" "$assets" "$maps" "$final"
+          entry=$(cd android && node -e "require('expo/scripts/resolveAppEntry')" "$GITHUB_WORKSPACE" android absolute)
+          node "$PWD/node_modules/rock/dist/src/bin.js" bundle --platform android --dev false \
+            --reset-cache --entry-file "$entry" --bundle-output "$bundle" --assets-dest "$assets" \
+            --sourcemap-output "$maps/index.android.bundle.packager.map" --minify false --verbose
+          hermesc="$PWD/node_modules/hermes-compiler/hermesc/linux64-bin/hermesc"
+          "$hermesc" -w -emit-binary -max-diagnostic-width=80 -out "$bundle.hbc" "$bundle" -O -output-source-map
+          mv "$bundle.hbc" "$bundle"
+          mv "$bundle.hbc.map" "$maps/index.android.bundle.compiler.map"
+          node node_modules/react-native/scripts/compose-source-maps.js \
+            "$maps/index.android.bundle.packager.map" "$maps/index.android.bundle.compiler.map" \
+            -o "$final/index.android.bundle.map"
+          echo "BUILD_SECONDS=$((SECONDS-start))" >> "$GITHUB_ENV"
+      - name: Verify Hermes output and report build metrics
+        if: inputs.android_mode != 'apk'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git restore -- "$GRADLE_FILE"
+          git diff --exit-code -- src android package.json package-lock.json
+          python3 - <<'PY'
+          import hashlib, json, os, shutil
+          from pathlib import Path
+          def digest(path):
+              with path.open('rb') as f:
+                  return hashlib.file_digest(f, 'sha256').hexdigest()
+          generated = Path('android/app/build/generated')
+          variant = 'react/developmentRelease'
+          bundle = generated / 'assets' / variant / 'index.android.bundle'
+          resources = generated / 'res' / variant
+          source_map = generated / 'sourcemaps' / variant / 'index.android.bundle.map'
+          if not resources.is_dir():
+              raise SystemExit('Expected generated Android resources')
+          if os.environ['ANDROID_MODE'] == 'benchmark' and not source_map.is_file():
+              raise SystemExit('Benchmark incomplete without a source map')
+          with bundle.open('rb') as f:
+              header = f.read(12)
+          if header[:8] != bytes.fromhex('c61fbc03c103191f') or bundle.stat().st_size < 1000:
+              raise SystemExit('Expected Hermes bytecode')
+          files = sorted(p for p in resources.rglob('*') if p.is_file())
+          assets = {str(p.relative_to(resources)): digest(p) for p in files}
+          result = dict(source_sha=os.environ['SOURCE_SHA'], workflow_sha=os.environ['GITHUB_SHA'],
+                        workflow_run_id=os.environ['GITHUB_RUN_ID'], bundler=os.environ['PACKAGER'],
+                        method=os.environ['METHOD'], minify=False, configuration='developmentRelease',
+                        app_id='com.expensify.chat.dev', build_seconds=int(os.environ['BUILD_SECONDS']),
+                        hermes_version=int.from_bytes(header[8:], 'little'), bundle_sha256=digest(bundle),
+                        bundle_bytes=bundle.stat().st_size, asset_count=len(files),
+                        assets_sha256=hashlib.sha256(json.dumps(assets, sort_keys=True).encode()).hexdigest(),
+                        map_sha256=digest(source_map) if source_map.is_file() else None)
+          print('QA_METRICS ' + json.dumps(result))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as report:
+              print('### Android QA\n', '~~~json\n' + json.dumps(result, indent=2) + '\n~~~', file=report)
+          if os.environ['ANDROID_MODE'] == 'bundle':
+              out = Path('qa-bundle')
+              out.mkdir()
+              result.update(kind='android-qa-bundle', base_sha=os.environ['BASE_SHA'], device_launch_verification='pending')
+              shutil.copyfile(bundle, out / bundle.name)
+              shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / 'build-setting.diff', out / 'build-setting.diff')
+              (out / 'assets.json').write_text(json.dumps(assets, indent=2) + '\n')
+              (out / 'provenance.json').write_text(json.dumps(result, indent=2) + '\n')
+              (out / 'source-sha.txt').write_text(result['source_sha'] + '\n')
+              (out / 'sha256.txt').write_text(result['bundle_sha256'] + '  index.android.bundle\n')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.android_mode == 'bundle'
+        with:
+          name: android-bundle-${{ inputs.source_sha }}
+          path: qa-bundle/
+          if-no-files-found: error
+          retention-days: 14
       - name: Build self-contained APK
+        if: inputs.android_mode == 'apk'
         working-directory: android
         shell: bash
         run: |
@@ -97,6 +288,7 @@ jobs:
             --init-script "$RUNNER_TEMP/qa-signing.gradle" \
             -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-daemon
       - name: Verify package and create provenance
+        if: inputs.android_mode == 'apk'
         shell: bash
         run: |
           set -euo pipefail
@@ -112,6 +304,9 @@ jobs:
           import hashlib, json, os, pathlib, zipfile
           p = pathlib.Path('qa-output')
           apk = p / 'app.apk'
+          resources = pathlib.Path('android/app/build/generated/res/react/developmentRelease')
+          assets = {str(file.relative_to(resources)): hashlib.sha256(file.read_bytes()).hexdigest()
+                    for file in resources.rglob('*') if file.is_file()}
           with zipfile.ZipFile(apk) as z:
               assert z.getinfo('assets/index.android.bundle').file_size > 1000
               assert any(n.startswith('lib/arm64-v8a/') for n in z.namelist())
@@ -120,16 +315,19 @@ jobs:
               'workflow_sha': os.environ['GITHUB_SHA'],
               'workflow_run_id': os.environ['GITHUB_RUN_ID'],
               'configuration': 'developmentRelease',
-              'bundler': 'metro (source-supported BUNDLER environment option)',
+              'bundler': os.environ['PACKAGER'],
               'packaging_override': 'External Gradle init: repository debug signing key; native R8 and resource shrinking disabled for public contributor QA. Normal release JavaScript bundling retained.',
               'app_id': 'com.expensify.chat.dev',
               'apk_sha256': hashlib.file_digest(apk.open('rb'), 'sha256').hexdigest(),
+              'assets_sha256': hashlib.sha256(json.dumps(assets, sort_keys=True).encode()).hexdigest(),
+              'asset_count': len(assets),
               'contains_js_bundle': True,
               'device_launch_verification': 'pending',
           }
           (p / 'provenance.json').write_text(json.dumps(manifest, indent=2) + '\n')
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.android_mode == 'apk'
         with:
           name: android-qa-${{ inputs.source_sha }}
           path: qa-output/
