@@ -18,6 +18,11 @@ on:
         type: choice
         options: [apk, bundle, benchmark]
         default: apk
+      bundle_engine:
+        description: In bundle mode, auto uses direct Re.Pack for tested settings and Gradle otherwise.
+        type: choice
+        options: [auto, gradle]
+        default: gradle
       base_sha:
         description: Exact source SHA of the existing Android QA APK (bundle mode only)
         type: string
@@ -37,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        method: ${{ fromJSON(inputs.android_mode == 'benchmark' && '["gradle","direct"]' || '["gradle"]') }}
+        method: ${{ fromJSON(inputs.android_mode == 'benchmark' && '["gradle","direct"]' || inputs.android_mode == 'bundle' && inputs.bundle_engine == 'auto' && '["auto"]' || '["gradle"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 165
     env:
@@ -107,6 +112,43 @@ jobs:
             echo 'Unknown Android bundler. Build a full APK.'
             exit 1
           fi
+      - name: Select a tested Re.Pack configuration or keep Gradle
+        if: matrix.method == 'auto'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Repeat the paired benchmark when changing the React Native task or toolchain.
+          python3 - <<'PY'
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+          def supported():
+              gradle = Path('android/app/build.gradle.kts')
+              if os.environ['PACKAGER'] != 'repack' or not gradle.is_file():
+                  return False
+              def tree(path):
+                  return subprocess.check_output(['git', 'rev-parse', 'HEAD:' + path], text=True).strip()
+              if (tree('rock.config.mjs') != '5d8a0b58b5c869492c6620857d86c16a06d423ea'
+                      or not Path('config/repack').is_dir()
+                      or tree('config/repack') != 'ebb935d2345f6825c34f9478b3f746ef05f3456c'):
+                  return False
+              blocks = re.findall(r'^react \{\n.*?^\}\n', gradle.read_text(), re.M | re.S)
+              if len(blocks) != 1:
+                  return False
+              # Ignore comments and normalize the QA minification override applied below.
+              recipe = re.sub(r'//[^\n]*', '', blocks[0]).replace('"--minify", "true"', '"--minify", "false"')
+              recipe = re.sub(r' +$', '', recipe, flags=re.M)
+              if hashlib.sha256(recipe.encode()).hexdigest() != '4bfe693e2904969c45b7919f6689fe1c90a4a5d51360365f5282f4b5126b8793':
+                  return False
+              packages = json.loads(Path('package-lock.json').read_text()).get('packages', {})
+              tested = {'react-native': '0.88.1', '@react-native/gradle-plugin': '0.88.1', 'rock': '0.13.4',
+                        '@callstack/repack': '5.4.1', '@rock-js/plugin-repack': '0.13.4', 'expo': '58.0.14',
+                        'hermes-compiler': '260318099.0.5'}
+              return all(packages.get('node_modules/' + pkg, {}).get('version') == v for pkg, v in tested.items())
+          method = 'direct' if supported() else 'gradle'
+          print('Selected Android bundle method:', method)
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              print('METHOD=' + method, file=env)
+          PY
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
           node-version-file: .nvmrc
@@ -197,7 +239,7 @@ jobs:
           fi
           echo "Comparing source $SOURCE_SHA with $PACKAGER ($METHOD)"
       - name: Build the Android bundle with Gradle
-        if: inputs.android_mode != 'apk' && matrix.method == 'gradle'
+        if: inputs.android_mode != 'apk' && env.METHOD == 'gradle'
         working-directory: android
         shell: bash
         run: |
@@ -207,8 +249,8 @@ jobs:
             --init-script "$RUNNER_TEMP/qa-signing.gradle" \
             -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-daemon
           echo "BUILD_SECONDS=$((SECONDS-start))" >> "$GITHUB_ENV"
-      - name: Benchmark direct Rock bundling and Hermes on a separate runner
-        if: inputs.android_mode == 'benchmark' && matrix.method == 'direct'
+      - name: Build directly with Rock and Hermes
+        if: env.METHOD == 'direct'
         shell: bash
         run: |
           set -euo pipefail
@@ -251,8 +293,8 @@ jobs:
           source_map = generated / 'sourcemaps' / variant / 'index.android.bundle.map'
           if not resources.is_dir():
               raise SystemExit('Expected generated Android resources')
-          if os.environ['ANDROID_MODE'] == 'benchmark' and not source_map.is_file():
-              raise SystemExit('Benchmark incomplete without a source map')
+          if (os.environ['ANDROID_MODE'] == 'benchmark' or os.environ['METHOD'] == 'direct') and not source_map.is_file():
+              raise SystemExit('Missing source map')
           with bundle.open('rb') as f:
               header = f.read(12)
           if header[:8] != bytes.fromhex('c61fbc03c103191f') or bundle.stat().st_size < 1000:
@@ -267,6 +309,15 @@ jobs:
                         bundle_bytes=bundle.stat().st_size, asset_count=len(files),
                         assets_sha256=hashlib.sha256(json.dumps(assets, sort_keys=True).encode()).hexdigest(),
                         map_sha256=digest(source_map) if source_map.is_file() else None)
+          if os.environ['ANDROID_MODE'] == 'bundle' and os.environ['METHOD'] == 'direct':
+              import re
+              if (result['bundler'] != 'repack' or result['hermes_version'] != 99 or not assets
+                      or list(bundle.parent.rglob('*.bundle')) != [bundle]):
+                  raise SystemExit('Unexpected direct output. Use bundle_engine=gradle.')
+              ids = set(re.findall(rb'sentry-dbid-([a-f0-9-]{36})', bundle.read_bytes()))
+              if len(ids) != 1 or b'00000000-0000-4000-8000-000000000001' in ids:
+                  raise SystemExit('Expected a fresh Re.Pack debug ID')
+              result['debug_id'] = ids.pop().decode()
           print('QA_METRICS ' + json.dumps(result))
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as report:
               print('### Android QA\n', '~~~json\n' + json.dumps(result, indent=2) + '\n~~~', file=report)
