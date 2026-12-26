@@ -22,7 +22,7 @@ on:
         description: In bundle mode, auto uses direct Re.Pack for tested settings and Gradle otherwise.
         type: choice
         options: [auto, gradle]
-        default: gradle
+        default: auto
       base_sha:
         description: Exact source SHA of the existing Android QA APK (bundle mode only)
         type: string
