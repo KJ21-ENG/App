@@ -338,8 +338,12 @@ jobs:
       - name: Build web assets like staging
         run: |
           npm pkg set scripts.scratch-staging="ENV=staging rsbuild build --config config/rsbuild/rsbuild.config.ts"
+          # Keep the source maps: only the delete step after the (skipped) upload is switched off.
+          test "$(grep -c "filesToDeleteAfterUpload: './dist/\*\*/\*.map'," config/rsbuild/rsbuild.common.ts)" = 1
+          sed -i "/filesToDeleteAfterUpload: /d" config/rsbuild/rsbuild.common.ts
+          git diff --stat
           npm run scratch-staging
-          git checkout -- package.json
+          git checkout -- package.json config/rsbuild/rsbuild.common.ts
           git diff --exit-code -- src package-lock.json
           printf '%s\n' "$SOURCE_SHA" > dist/qa-source-sha.txt
       - name: Check the block and the source map ids
@@ -358,6 +362,36 @@ jobs:
           }
           console.log(JSON.stringify({files: js.length, block, limit, id, mapSameId: same, bad: bad.slice(0, 5)}));
           JS
+      - name: Pack maps the way the plugin prepares them for upload
+        run: |
+          node - <<'JS'
+          const fs = require('fs'); const path = require('path');
+          const walk = (d) => fs.readdirSync(d, {withFileTypes: true}).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+          const ids = new Map(); const index = []; const noId = []; const noMap = [];
+          for (const f of walk('dist').filter((x) => x.endsWith('.js'))) {
+              const t = fs.readFileSync(f, 'utf8');
+              const id = (t.match(/sentry-dbid-([0-9a-fA-F]{8}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{12})/) || [])[1];
+              if (!id) { noId.push(f); continue; }
+              const url = (t.match(/^\s*\/\/# sourceMappingURL=(.*)$/m) || [])[1];
+              const file = [url && path.join(path.dirname(f), url), `${f}.map`].filter(Boolean).find((x) => fs.existsSync(x));
+              if (!file) { noMap.push(f); continue; }
+              const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+              j.debug_id = id; j.debugId = id; delete j.sourcesContent;
+              const out = path.join('maps', path.relative('dist', f) + '.map');
+              fs.mkdirSync(path.dirname(out), {recursive: true}); fs.writeFileSync(out, JSON.stringify(j));
+              ids.set(id, (ids.get(id) || 0) + 1); index.push({js: path.relative('dist', f), debugId: id, map: path.relative('maps', out), sources: j.sources.length});
+          }
+          fs.writeFileSync('maps/index.json', JSON.stringify(index, null, 1));
+          console.log(JSON.stringify({maps: index.length, uniqueIds: ids.size, noId, noMap}));
+          if (!index.length || noMap.length) process.exit(1);
+          JS
+          tar -czf web-staging-maps.tar.gz maps
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: web-staging-maps-${{ matrix.sha }}
+          path: web-staging-maps.tar.gz
+          if-no-files-found: error
+          retention-days: 14
       - name: Pack without maps
         run: tar --exclude='*.map' --exclude='*.br' -czf web-staging.tar.gz dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
