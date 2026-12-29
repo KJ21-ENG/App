@@ -76,10 +76,10 @@ function computeReportActionsSkeletonState(readinessSignals: ReportActionsReadin
     // When opening an unread report, it is very likely that the message we will open to is not the latest,
     // which is the only one we will have in cache.
     // An expense thread opens at its expense, which is already stored, so only its comments have to wait.
-    // A report with one expense opens at its expense too, once a thread without a read time is stored for it. Before the first load, such a thread
-    // holds back the "New" line and the read, so showing the report early can't mark a comment as read. The native apps keep waiting for that load.
+    // A report with one expense opens at its expense too, once the thread of that expense is stored. The read is held back until the first load,
+    // so showing the report early can't mark a comment as read. The native apps keep waiting for that load.
     const isCompleteSingleExpenseReport = isSingleExpenseReport && (report?.transactionCount ?? 1) === 1;
-    const isThreadWaitingForFirstLoad = !!transactionThreadReport?.reportID && !transactionThreadReport.lastReadTime && !hasOnceLoadedReportActions;
+    const isThreadWaitingForFirstLoad = !!transactionThreadReport?.reportID && !hasOnceLoadedReportActions;
     const canShowStoredExpense = isCompleteSingleExpenseReport && isThreadWaitingForFirstLoad && getPlatform() === CONST.PLATFORM.WEB;
     const isInitiallyLoadingReport = isReportUnread && shouldKeepInitialReportLoadGated && reportActionsLength <= 1 && !isReportTransactionThread && !canShowStoredExpense;
 

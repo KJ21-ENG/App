@@ -227,10 +227,10 @@ describe('computeReportActionsSkeletonState', () => {
         ['shows the expense at once on web', {}, CONST.PLATFORM.WEB, false],
         ['waits on web while the thread of the expense is not stored', {transactionThreadReport: undefined}, CONST.PLATFORM.WEB, true],
         [
-            'waits on web when the thread has its read time, because the read is not held back then',
+            'shows the expense at once on web when the thread has its read time too, because the read is held back as well',
             {transactionThreadReport: {...report, reportID: 'thread', lastReadTime: '2026-01-01 00:00:00.000'}},
             CONST.PLATFORM.WEB,
-            true,
+            false,
         ],
         ['waits on web when the report has loaded before, because the read is no longer held back', {hasOnceLoadedReportActions: true, isReportLoadPending: true}, CONST.PLATFORM.WEB, true],
         ['waits on web when the server counts more expenses', {report: {...unreadReport, transactionCount: 2}}, CONST.PLATFORM.WEB, true],
