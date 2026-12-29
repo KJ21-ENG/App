@@ -4,8 +4,6 @@ import TransitionTracker from '@libs/Navigation/TransitionTracker';
 
 import CONST from '@src/CONST';
 
-import runAfterClosingScreenUnmount from './runAfterClosingScreenUnmount';
-
 /**
  * Closes the RHP over the route that was pre-inserted under it. The pre-insert turned the RHP slide off, and the web stack fires no
  * transition events without a slide, so `afterTransition` and every armed write barrier would wait out `MAX_TRANSITION_START_WAIT_MS`.
@@ -22,8 +20,8 @@ function dismissModalOverPreInsertedRoute(afterTransition?: () => void) {
     const transition = TransitionTracker.startTransition('navigation');
     Navigation.dismissModal({afterTransition});
 
-    // The low priority task can run between React's commit and the paint, so the heavy work waits for one more frame.
-    runAfterClosingScreenUnmount(() => requestAnimationFrame(() => setTimeout(() => TransitionTracker.endTransition(transition), 0)));
+    // One frame and one timer, so the revealed screen paints first. A hidden tab gets no frames, and there the tracker's own limit ends the transition.
+    requestAnimationFrame(() => setTimeout(() => TransitionTracker.endTransition(transition), 0));
 }
 
 export default dismissModalOverPreInsertedRoute;
