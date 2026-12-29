@@ -1,6 +1,9 @@
 import type {ReportActionsListActions, ReportActionsListState, ReportActionsReadinessSignals} from '@hooks/useReportActionsListModel';
 
+import getPlatform from '@libs/getPlatform';
 import {isUnread} from '@libs/ReportUtils';
+
+import CONST from '@src/CONST';
 
 import {createContext, useContext} from 'react';
 
@@ -73,7 +76,10 @@ function computeReportActionsSkeletonState(readinessSignals: ReportActionsReadin
     // When opening an unread report, it is very likely that the message we will open to is not the latest,
     // which is the only one we will have in cache.
     // An expense thread opens at its expense, which is already stored, so only its comments have to wait.
-    const isInitiallyLoadingReport = isReportUnread && shouldKeepInitialReportLoadGated && reportActionsLength <= 1 && !isReportTransactionThread;
+    // A report with one expense opens at its expense too, once the thread of that expense is stored. This is limited to the first load, because
+    // the "New" line and the read are held back only until then, and to web, because the native apps keep waiting for that load.
+    const canShowStoredExpense = isSingleExpenseReport && !!transactionThreadReport?.reportID && !hasOnceLoadedReportActions && getPlatform() === CONST.PLATFORM.WEB;
+    const isInitiallyLoadingReport = isReportUnread && shouldKeepInitialReportLoadGated && reportActionsLength <= 1 && !isReportTransactionThread && !canShowStoredExpense;
 
     // Same for unread messages, we need to wait for the results from the OpenReport API call
     // if the oldest unread report action is not available yet. Only applies during the *first* load

@@ -20,7 +20,7 @@ import useOnyxState from './useOnyxState';
 
 function useOptimisticTransactionThread(report: OnyxEntry<Report>, reportActions: ReportAction[], transactionThreadReportID: string | undefined, isOpenedAtLinkedMessage = false) {
     const {isOffline} = useNetwork();
-    const platform = getPlatform();
+    const isWeb = getPlatform() === CONST.PLATFORM.WEB;
     const reportID = report?.reportID;
     const policyID = report?.policyID;
     const transactionCount = report?.transactionCount ?? 1;
@@ -33,7 +33,7 @@ function useOptimisticTransactionThread(report: OnyxEntry<Report>, reportActions
             return true;
         }
         // On Android a filled expense jumps once when the first answer arrives. Online, the native apps keep waiting for that answer, as before.
-        if (platform === CONST.PLATFORM.ANDROID || platform === CONST.PLATFORM.IOS) {
+        if (!isWeb) {
             return false;
         }
         // The stored actions can miss expenses that only the count from the server shows, and a linked message is placed with the answer.

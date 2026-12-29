@@ -1,8 +1,18 @@
 import type {ReportActionsReadinessSignals} from '@hooks/useReportActionsListModel';
 
+import getPlatform from '@libs/getPlatform';
+
 import {computeReportActionsSkeletonState} from '@pages/inbox/report/ReportActionsListContext';
 
+import CONST from '@src/CONST';
 import type * as OnyxTypes from '@src/types/onyx';
+
+jest.mock('@libs/getPlatform', () => ({
+    __esModule: true,
+    default: jest.fn(() => 'web'),
+}));
+
+const mockGetPlatform = jest.mocked(getPlatform);
 
 const report: OnyxTypes.Report = {
     reportID: '1234',
@@ -211,6 +221,33 @@ describe('computeReportActionsSkeletonState', () => {
 
         // Then the expense shows without a skeleton, because the thread opens at the expense, which is already stored
         expect(state.shouldShowLoadingSkeleton).toBe(false);
+    });
+
+    it.each([
+        ['shows the expense at once on web', {}, CONST.PLATFORM.WEB, false],
+        ['waits on web while the thread of the expense is not stored', {transactionThreadReport: undefined}, CONST.PLATFORM.WEB, true],
+        ['waits on web when the report has loaded before, because the read is no longer held back', {hasOnceLoadedReportActions: true}, CONST.PLATFORM.WEB, true],
+        ['waits in the Android app', {}, CONST.PLATFORM.ANDROID, true],
+        ['waits in the iOS app', {}, CONST.PLATFORM.IOS, true],
+    ] as const)('for an unread one-expense report, %s', (_name, overrides, platform, isSkeletonShown) => {
+        // Given an unread report with one expense, where only the created action is left besides the expense itself
+        mockGetPlatform.mockReturnValue(platform);
+        const signals = createReadinessSignals({
+            report: unreadReport,
+            shouldWaitForUnreadAnchor: false,
+            isSingleExpenseReport: true,
+            transactionThreadReport: {...report, reportID: 'thread'},
+            isMissingReportActions: false,
+            reportActionsLength: 1,
+            isReportLoadPending: true,
+            ...overrides,
+        });
+
+        // When its page opens before OpenReport answers
+        const state = computeReportActionsSkeletonState(signals);
+
+        // Then only a browser on the first load shows the stored expense, because the other cases can't show it or keep today's wait
+        expect(state.shouldShowLoadingSkeleton).toBe(isSkeletonShown);
     });
 
     it('releases a top-aligned unread initial load after a terminal OpenReport failure', () => {
