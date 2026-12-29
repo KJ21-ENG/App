@@ -186,6 +186,7 @@ type RenderOverrides = {
     isMobileSelectionModeEnabled?: boolean;
     hasLoadedAllTransactions?: boolean;
     onSelectRow?: (item: SearchListItem) => void;
+    onStoreExpenseData?: (shouldStore: boolean | undefined) => void;
     onRenderCount?: () => void;
 };
 
@@ -196,7 +197,10 @@ function renderView(overrides: RenderOverrides = {}) {
     let activeRole: string | null = null;
 
     function Wrapper({rows, query, snapshotHash}: {rows: SearchListItem[]; query: SearchQueryJSON; snapshotHash: number}) {
-        const onSelectRow = useCallback((item: SearchListItem) => overrides.onSelectRow?.(item), []);
+        const onSelectRow = useCallback((item: SearchListItem, shouldSetOptimisticPreviewData?: boolean) => {
+            overrides.onSelectRow?.(item);
+            overrides.onStoreExpenseData?.(shouldSetOptimisticPreviewData);
+        }, []);
         const onEndReached = useCallback(() => {}, []);
         const onLayout = useCallback(() => {}, []);
         const columns = useMemo(() => STABLE_COLUMNS, []);
@@ -349,6 +353,26 @@ describe('ExpenseFlatSearchView', () => {
         // Then the list opens that row itself, as it does for a row reached with the arrow keys
         expect(onSelectRow).toHaveBeenCalledTimes(1);
         expect(onSelectRow).toHaveBeenCalledWith(data.at(1));
+    });
+
+    it.each([
+        {description: 'stores the data of an expense opened with Enter, like a row press does', reportID: '1', shouldStore: true},
+        {description: 'stores nothing for a deleted expense opened with Enter', reportID: CONST.REPORT.TRASH_REPORT_ID, shouldStore: false},
+    ])('$description', async ({reportID, shouldStore}) => {
+        // Given a focused expense row. A deleted expense has no page that could show its data.
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- test fixtures are intentionally partial SearchListItem rows
+        const data = createMockData(1).map((item) => ({...item, reportID}) as SearchListItem);
+        const onStoreExpenseData = jest.fn();
+        renderView({data, onStoreExpenseData});
+        await waitForBatchedUpdates();
+        fireEvent(screen.getByTestId('row-transaction-0'), 'focus', {nativeEvent: {}});
+
+        // When Enter is pressed
+        pressEnter();
+
+        // Then the page is told whether to store the expense data, without which it shows placeholders until OpenReport answers
+        expect(onStoreExpenseData).toHaveBeenCalledTimes(1);
+        expect(onStoreExpenseData).toHaveBeenCalledWith(shouldStore);
     });
 
     it('clears the remembered row focus when a sort reuses the expense list', async () => {

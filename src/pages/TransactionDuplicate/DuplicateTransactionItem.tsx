@@ -11,6 +11,7 @@ import useOnyx from '@hooks/useOnyx';
 import useThemeStyles from '@hooks/useThemeStyles';
 
 import {getOriginalMessage, isMoneyRequestAction} from '@libs/ReportActionsUtils';
+import {setThreadOfStoredExpense} from '@libs/TransactionThreadNavigationUtils';
 import {getTransactionSelectionAccessibilityLabel} from '@libs/TransactionUtils';
 
 import variables from '@styles/variables';
@@ -73,6 +74,7 @@ function DuplicateTransactionItem({transaction, isLastItem, isSelected, shouldSh
         }
 
         if (action.childReportID) {
+            setThreadOfStoredExpense({threadReportID: action.childReportID, iouAction: action, iouActionReportID: report.reportID, policyID: report.policyID});
             onPreviewPressed(action.childReportID, transaction?.transactionID);
             return;
         }

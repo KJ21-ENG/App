@@ -4,6 +4,7 @@ import useCopySelectionEvent from '@hooks/useCopySelectionEvent';
 import usePrevious from '@hooks/usePrevious';
 
 import {NO_PINNED_COLUMNS} from '@libs/SearchPinnedColumnsUtils';
+import {isDeletedTransaction} from '@libs/TransactionUtils';
 
 import CONST from '@src/CONST';
 
@@ -152,6 +153,9 @@ function ExpenseFlatSearchView({
         );
     };
 
+    // Enter stores the expense data for the page as a row press does. A deleted expense has no page to show it on.
+    const openFocusedRow = (item: SearchListItem) => handleSelectRow(item, !isDeletedTransaction(item));
+
     const isSelectAllChecked = selectedItemsLength > 0 && selectedItemsLength === totalItems && hasLoadedAllTransactions;
     const selectAllButtonVisible = canSelectMultiple && !searchTableHeader;
 
@@ -193,7 +197,7 @@ function ExpenseFlatSearchView({
                     data={data}
                     resultsHash={resultsHash}
                     renderItem={renderItem}
-                    onSelectRow={handleSelectRow}
+                    onSelectRow={openFocusedRow}
                     keyExtractor={keyExtractor}
                     onScroll={onScroll}
                     onViewableItemsChanged={onViewableItemsChanged}

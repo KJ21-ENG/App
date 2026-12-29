@@ -228,6 +228,7 @@ import {
 } from '@libs/ReportUtils';
 import {getAddExpensifyCardRuleMessage, getRemoveExpensifyCardRuleMessage, getUpdateExpensifyCardRuleMessage} from '@libs/SpendRuleChangeLogUtils';
 import {getTaskCreatedMessage, getTaskReportActionMessage} from '@libs/TaskUtils';
+import {setThreadOfStoredExpense} from '@libs/TransactionThreadNavigationUtils';
 import {isExpenseSplit, isPerDiemRequest} from '@libs/TransactionUtils';
 
 import {startAttachmentDownload} from '@userActions/Download';
@@ -797,6 +798,7 @@ const ContextMenuActions: ContextMenuAction[] = [
                     const childReportID = reportAction?.childReportID;
                     // The child report shares the policy of the report the action lives in
                     const fullPolicySnapshot = report?.policyID && fullPolicySnapshotLastModified ? {policyID: report.policyID, lastModified: fullPolicySnapshotLastModified} : undefined;
+                    setThreadOfStoredExpense({threadReportID: childReportID, iouAction: reportAction, iouActionReportID: originalReportID ?? reportID, policyID: report?.policyID});
                     openReport({
                         reportID: childReportID,
                         introSelected,

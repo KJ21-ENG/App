@@ -7,7 +7,10 @@ import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 import type {Report, ReportAction, ReportActions} from '@src/types/onyx';
 
+import Onyx from 'react-native-onyx';
+
 import createMock from '../utils/createMock';
+import waitForBatchedUpdates from '../utils/waitForBatchedUpdates';
 
 jest.mock('expo-web-browser', () => ({
     openAuthSessionAsync: jest.fn(),
@@ -26,8 +29,12 @@ if (!('onPress' in editAction)) {
 }
 const pressEditAction = editAction.onPress;
 describe('ContextMenuActions editAction', () => {
-    afterEach(() => {
+    beforeAll(() => {
+        Onyx.init({keys: ONYXKEYS});
+    });
+    afterEach(async () => {
         jest.restoreAllMocks();
+        await Onyx.clear();
     });
     it('pairs each action with the history of its own report when checking edit permissions', () => {
         // Given a context-menu action read from the original report and a money request action that belongs to a
@@ -146,6 +153,39 @@ describe('ContextMenuActions editAction', () => {
         // Then the transaction thread is fetched with the stored flag, so guided setup is not skipped for a user who never finished it
         expect(openReportSpy).toHaveBeenCalledTimes(1);
         expect(openReportSpy.mock.calls.at(0)?.at(0)).toEqual(expect.objectContaining({reportID: 'thread1', hasCompletedGuidedSetupFlow: storedFlag}));
+    });
+    it.each([
+        {description: 'stores the thread of a stored expense before opening it to edit', isExpenseStored: true},
+        {description: 'stores no thread while the expense is not stored', isExpenseStored: false},
+    ])('$description', async ({isExpenseStored}) => {
+        // Given an expense in a report, whose thread was never opened on this device
+        jest.spyOn(require('@userActions/Report'), 'openReport').mockImplementation(() => {});
+        jest.spyOn(Navigation, 'navigate').mockImplementation(() => {});
+        const setThreadSpy = jest.spyOn(require('@userActions/Report'), 'setOptimisticTransactionThread').mockImplementation(() => {});
+        if (isExpenseStored) {
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.TRANSACTION}transaction1`, {transactionID: 'transaction1', reportID: 'iou1'});
+        }
+        await waitForBatchedUpdates();
+        const reportAction = createMock<ReportAction>({
+            reportActionID: 'iouAction1',
+            actionName: CONST.REPORT.ACTIONS.TYPE.IOU,
+            childReportID: 'thread1',
+            originalMessage: {IOUTransactionID: 'transaction1'},
+        });
+
+        // When Edit expense is pressed
+        pressEditAction(
+            false,
+            createMock<ContextMenuActionsModule.ContextMenuActionPayload>({
+                reportAction,
+                reportID: 'iou1',
+                originalReportID: 'iou1',
+                report: createMock<Report>({reportID: 'iou1', policyID: 'policy1'}),
+            }),
+        );
+
+        // Then the thread is stored only when its page has an expense to show before OpenReport answers
+        expect(setThreadSpy.mock.calls).toEqual(isExpenseStored ? [['thread1', 'iou1', 'iouAction1', 'policy1']] : []);
     });
     it('hides the edit option in archived rooms and Chronos reports even when the action is editable', () => {
         // Given an action that is editable on its own
