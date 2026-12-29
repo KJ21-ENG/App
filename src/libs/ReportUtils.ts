@@ -8289,7 +8289,7 @@ function buildOptimisticAddCommentReportAction({
  */
 
 function updateOptimisticParentReportAction(
-    parentReportAction: OnyxEntry<ReportAction>,
+    parentReportAction: OnyxEntry<Pick<ReportAction, 'childVisibleActionCount' | 'childCommenterCount' | 'childOldestFourAccountIDs'>>,
     lastVisibleActionCreated: string,
     type: string,
     actionCount = 1,
