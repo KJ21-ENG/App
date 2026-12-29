@@ -16,13 +16,13 @@ import useConciergeAskState from './useConciergeAskState';
 import {useIsAppLoadPending} from './useInFlightRequests';
 import useInitial from './useInitial';
 import useIsFinancialReportOrExpenseThread from './useIsFinancialReportOrExpenseThread';
+import useIsReportEmpty from './useIsReportEmpty';
 import useLoadReportActions from './useLoadReportActions';
 import useNetworkWithOfflineStatus from './useNetworkWithOfflineStatus';
 import useOnyx from './useOnyx';
 import useParentReportAction from './useParentReportAction';
 import useReportActionsPagination from './useReportActionsPagination';
 import useReportActionsVisibility from './useReportActionsVisibility';
-import {useDerivedIsEmptyReport} from './useReportAttributes';
 import useReportIsArchived from './useReportIsArchived';
 
 /**
@@ -49,6 +49,7 @@ function useReportActionsListModel(reportID: string, isReportLoadPending: boolea
         hasNewerActions,
         sortedAllReportActions,
         oldestUnreadReportAction,
+        isMissingUnreadState,
         transactionThreadReportID,
         transactionThreadReport,
         parentReportActionForTransactionThread,
@@ -81,7 +82,7 @@ function useReportActionsListModel(reportID: string, isReportLoadPending: boolea
     const isReportTransactionThread = isReportTransactionThreadUtil(report);
 
     const isReportArchived = useReportIsArchived(reportID);
-    const derivedIsEmptyReport = useDerivedIsEmptyReport(reportID);
+    const derivedIsEmptyReport = useIsReportEmpty(reportID);
     const canPerformWriteAction = !!canUserPerformWriteAction(report, isReportArchived);
 
     const isAppLoadPending = useIsAppLoadPending();
@@ -110,6 +111,10 @@ function useReportActionsListModel(reportID: string, isReportLoadPending: boolea
 
     const isMissingReportActions = sortedVisibleReportActions.length === 0;
     const isSingleExpenseReport = reportPreviewAction?.childMoneyRequestCount === 1;
+
+    // Expense pages open from stored data before the first load. The loading state is read directly, because a failed load
+    // and the actions cached offline don't bring the read time or the missing comments.
+    const shouldWaitForFirstLoad = (isReportTransactionThread || !shouldWaitForUnreadAnchor) && !reportLoadingState?.hasOnceLoadedReportActions && isMissingUnreadState;
 
     // Readiness signals for the skeleton decision (some also read by the guard's effect hooks). Off the
     // context so their churn (loading, app-load, navigation) never re-renders the list.
@@ -151,9 +156,7 @@ function useReportActionsListModel(reportID: string, isReportLoadPending: boolea
         hasNewerActions,
         sortedAllReportActions,
         oldestUnreadReportAction,
-        // An expense thread opened from Home has no read time until OpenReport brings it. The loading state's own flag is used,
-        // because offline the made-up first row already counts as loaded actions.
-        shouldWaitForLastReadTime: !shouldWaitForUnreadAnchor && !reportLoadingState?.hasOnceLoadedReportActions && !report?.lastReadTime,
+        shouldWaitForFirstLoad,
         transactionThreadReport,
         parentReportActionForTransactionThread,
         treatAsNoPaginationAnchor,

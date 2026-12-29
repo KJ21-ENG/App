@@ -3,13 +3,21 @@ import type {TransactionListItemType} from '@components/Search/SearchList/ListIt
 import type {CurrencyListActionsContextType} from '@hooks/useCurrencyList';
 
 import CONST from '@src/CONST';
+import ONYXKEYS from '@src/ONYXKEYS';
 import type {IntroSelected, PersonalDetailsList, Report, ReportAction, Transaction} from '@src/types/onyx';
 
 import type {OnyxEntry} from 'react-native-onyx';
 
+import {getAllTransactions} from './actions/IOU';
 import {createTransactionThreadReport, setOptimisticTransactionThread} from './actions/Report';
 import Navigation from './Navigation/Navigation';
-import {getAllReportActions, getExpenseCreationIOUActionForTransactionID, getSentMoneyReportActionForTransactionID, isSentMoneyReportAction} from './ReportActionsUtils';
+import {
+    getAllReportActions,
+    getExpenseCreationIOUActionForTransactionID,
+    getLinkedTransactionID,
+    getSentMoneyReportActionForTransactionID,
+    isSentMoneyReportAction,
+} from './ReportActionsUtils';
 import {findSelfDMReportID, getReportOrDraftReport, isIOUReport} from './ReportUtils';
 import {createAndOpenSearchTransactionThread} from './SearchUIUtils';
 import {isExpenseUnreported} from './TransactionUtils';
@@ -69,6 +77,31 @@ function getExpenseCreationIOUActionForReportID(reportID: string | undefined, tr
 }
 
 /**
+ * Stores the thread of an expense that was never opened on this device, so its page shows the stored expense instead of
+ * placeholders until OpenReport answers. Without the expense itself the page has nothing to show, so it keeps waiting.
+ */
+function setThreadOfStoredExpense({
+    threadReportID,
+    iouAction,
+    iouActionReportID,
+    policyID,
+}: {
+    threadReportID: string | undefined;
+    iouAction: OnyxEntry<ReportAction>;
+
+    /** The report whose actions hold the IOU action, which is the self-DM for an unreported expense */
+    iouActionReportID: string | undefined;
+    policyID: string | undefined;
+}) {
+    const transactionID = getLinkedTransactionID(iouAction);
+    const isExpenseStored = !!transactionID && !!getAllTransactions()[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`];
+    if (!threadReportID || !isExpenseStored || getReportOrDraftReport({reportID: threadReportID, reportDraft: {}})) {
+        return;
+    }
+    setOptimisticTransactionThread(threadReportID, iouActionReportID, iouAction?.reportActionID, policyID);
+}
+
+/**
  * Resolves which report to open for a single expense, creating its transaction thread only if necessary.
  *
  * This is intentionally lazy: callers resolve one expense at a time, so opening a list never creates threads
@@ -97,10 +130,7 @@ function getReportIDToOpenForExpense(expense: TransactionThreadNavigationDescrip
     // A truth test, so an empty childReportID on the snapshot still falls through to the stored action.
     const threadReportID = expense.reportAction?.childReportID || liveIOUAction?.childReportID;
     if (threadReportID) {
-        // The expense page shows only placeholders without its thread, so set a thread that has not been loaded yet. Its read time is not known.
-        if (liveIOUAction && !getReportOrDraftReport({reportID: threadReportID, reportDraft: {}})) {
-            setOptimisticTransactionThread(threadReportID, iouActionReportID, liveIOUAction.reportActionID, expense.report?.policyID, liveIOUAction.created);
-        }
+        setThreadOfStoredExpense({threadReportID, iouAction: liveIOUAction, iouActionReportID, policyID: expense.report?.policyID});
         return threadReportID;
     }
 
@@ -236,5 +266,5 @@ function getOrCreateTransactionThreadReportID(
     return transactionThreadReport?.reportID;
 }
 
-export {getReportIDToOpenForExpense, getMovedSentMoneyThreadReportID, getOrCreateTransactionThreadReportID};
+export {getReportIDToOpenForExpense, getMovedSentMoneyThreadReportID, getOrCreateTransactionThreadReportID, setThreadOfStoredExpense};
 export type {TransactionThreadNavigationDescriptor};

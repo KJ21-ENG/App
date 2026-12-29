@@ -153,8 +153,9 @@ describe('getReportIDToOpenForExpense', () => {
             mockSetOptimisticTransactionThread.mockClear();
         });
 
-        it('sets the thread without a read time when its IOU action is stored', async () => {
-            // Given an expense whose IOU action is stored with its thread ID, while the thread itself was never opened on this device
+        it('sets the thread when the expense and its IOU action are stored', async () => {
+            // Given a stored expense whose IOU action is stored with its thread ID, while the thread itself was never opened on this device
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionR14932.transactionID}`, buildTransaction(transactionR14932.transactionID, 'parent5'));
             await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}parent5`, {a1: buildIOUAction('a1', 'main_thread')});
             await waitForBatchedUpdates();
             const expense: TransactionThreadNavigationDescriptor = {
@@ -167,15 +168,30 @@ describe('getReportIDToOpenForExpense', () => {
             // When it is opened
             const reportID = getReportIDToOpenForExpense(expense, CONTEXT);
 
-            // Then the thread is set so the page can show the expense, with the time of the expense's action and so without a read time, which only OpenReport knows
+            // Then the thread is set under the action's report, so the page can show the expense before OpenReport answers
             expect(reportID).toBe('main_thread');
             expect(mockSetOptimisticTransactionThread).toHaveBeenCalledTimes(1);
-            expect(mockSetOptimisticTransactionThread).toHaveBeenCalledWith('main_thread', 'parent5', 'a1', 'policy5', actionR14932.created);
+            expect(mockSetOptimisticTransactionThread).toHaveBeenCalledWith('main_thread', 'parent5', 'a1', 'policy5');
             expect(mockCreateTransactionThreadReport).not.toHaveBeenCalled();
         });
 
+        it('sets nothing while the expense itself is not stored', async () => {
+            // Given an expense known only from the search results, while its IOU action is stored
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}parent5`, {a1: buildIOUAction('a1', 'main_thread')});
+            await waitForBatchedUpdates();
+            const expense: TransactionThreadNavigationDescriptor = {reportID: 'parent5', transaction: buildTransaction(transactionR14932.transactionID, 'parent5')};
+
+            // When it is opened
+            const reportID = getReportIDToOpenForExpense(expense, CONTEXT);
+
+            // Then its page waits for OpenReport, because it would open with empty fields
+            expect(reportID).toBe('main_thread');
+            expect(mockSetOptimisticTransactionThread).not.toHaveBeenCalled();
+        });
+
         it('leaves a stored thread as it is', async () => {
-            // Given an expense whose thread is already stored
+            // Given a stored expense whose thread is already stored
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionR14932.transactionID}`, buildTransaction(transactionR14932.transactionID, 'parent5'));
             await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}parent5`, {a1: buildIOUAction('a1', 'main_thread')});
             await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT}main_thread`, {reportID: 'main_thread', lastReadTime: '2026-01-01 09:00:00.000'});
             await waitForBatchedUpdates();

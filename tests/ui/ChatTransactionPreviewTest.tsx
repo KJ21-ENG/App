@@ -195,6 +195,7 @@ describe('ChatTransactionPreview', () => {
             mockActiveRoute.mockReturnValue('r/selfDM1');
             const navigateSpy = jest.spyOn(Navigation, 'navigate').mockImplementation(() => {});
             await Onyx.merge(`${ONYXKEYS.COLLECTION.TRANSACTION}transaction1`, {transactionID: 'transaction1', reportID: 'iou1', amount: 100, currency: 'USD'});
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}selfDM1`, {action1: actionWithThread});
 
             // When the card is pressed
             await pressCard();
