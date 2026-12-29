@@ -5,6 +5,8 @@ import OnyxListItemProvider from '@components/OnyxListItemProvider';
 import {IsHiddenWideTabPreMountContext} from '@hooks/useIsHiddenWideTabPreMount';
 import {IsInPreloadedTabContext} from '@hooks/useIsInPreloadedTab';
 
+import getPlatform from '@libs/getPlatform';
+
 import ReportFetchHandler from '@pages/inbox/ReportFetchHandler';
 
 import type * as UserActionsReport from '@userActions/Report';
@@ -17,6 +19,7 @@ import type * as ReactNavigationNative from '@react-navigation/native';
 import React from 'react';
 import Onyx from 'react-native-onyx';
 
+import getOnyxValue from '../utils/getOnyxValue';
 import waitForBatchedUpdates from '../utils/waitForBatchedUpdates';
 
 const REPORT_ID = '1';
@@ -42,6 +45,11 @@ let mockIsOffline = false;
 jest.mock('@hooks/useNetwork', () => ({
     __esModule: true,
     default: () => ({isOffline: mockIsOffline}),
+}));
+
+jest.mock('@libs/getPlatform', () => ({
+    __esModule: true,
+    default: jest.fn(() => 'ios'),
 }));
 
 const mockOpenReport = jest.fn<void, Parameters<typeof UserActionsReport.openReport>>();
@@ -99,6 +107,7 @@ describe('ReportFetchHandler', () => {
         mockReadNewestAction.mockClear();
         mockSetParams.mockClear();
         mockIsOffline = false;
+        jest.mocked(getPlatform).mockReturnValue(CONST.PLATFORM.IOS);
         setRouteParams({reportID: REPORT_ID});
         await Onyx.clear();
         await Onyx.multiSet({
@@ -120,6 +129,46 @@ describe('ReportFetchHandler', () => {
         expect(mockOpenReport).toHaveBeenCalled();
         expect(mockOpenReport.mock.calls.at(-1)?.at(0)).toEqual(expect.objectContaining({reportID: REPORT_ID}));
         expect(mockOpenReport.mock.calls.at(-1)?.at(0)?.reportActionID).toBeUndefined();
+    });
+
+    it.each([
+        ['shows the stored expense before the first load', undefined, true],
+        ['waits for the first load when the route links a message', 'expense-action', false],
+    ] as const)('%s', async (_name, reportActionID, isThreadWritten) => {
+        // Given a report with one stored expense on web, whose thread is not stored
+        jest.mocked(getPlatform).mockReturnValue(CONST.PLATFORM.WEB);
+        const threadReportID = 'expense-thread';
+        await Onyx.multiSet({
+            [`${ONYXKEYS.COLLECTION.REPORT}${REPORT_ID}` as const]: {reportID: REPORT_ID, type: CONST.REPORT.TYPE.EXPENSE, transactionCount: 1},
+            [`${ONYXKEYS.COLLECTION.TRANSACTION}expense` as const]: {
+                transactionID: 'expense',
+                reportID: REPORT_ID,
+                amount: -100,
+                currency: CONST.CURRENCY.USD,
+                created: '2024-01-01',
+                merchant: 'Taxi',
+                comment: {},
+            },
+            [`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${REPORT_ID}` as const]: {
+                'expense-action': {
+                    reportActionID: 'expense-action',
+                    actionName: CONST.REPORT.ACTIONS.TYPE.IOU,
+                    childReportID: threadReportID,
+                    created: '2024-01-01 09:00:00.000',
+                    message: [{type: CONST.REPORT.MESSAGE.TYPE.COMMENT, html: 'Taxi', text: 'Taxi'}],
+                    originalMessage: {type: CONST.IOU.REPORT_ACTION_TYPE.CREATE, IOUTransactionID: 'expense', IOUReportID: REPORT_ID, amount: 100, currency: CONST.CURRENCY.USD},
+                },
+            },
+        });
+        setRouteParams({reportID: REPORT_ID, reportActionID});
+
+        // When the report screen opens
+        renderHandler();
+        await waitForBatchedUpdates();
+
+        // Then only an opening without a linked message writes the thread, because a stored thread clears the linked message from the route before its page has loaded
+        expect(!!(await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${threadReportID}`))).toBe(isThreadWritten);
+        expect(mockSetParams).not.toHaveBeenCalledWith({reportActionID: ''});
     });
 
     it('opens the report around a linked comment of its own', async () => {

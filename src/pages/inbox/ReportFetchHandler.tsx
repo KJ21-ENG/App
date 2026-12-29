@@ -443,7 +443,7 @@ function ReportFetchHandler() {
         createOneTransactionThread();
     }, [reportLoadingState.hasOnceLoadedReportActions, reportMetadata?.isOptimisticReport, transactionThreadReport?.reportID, transactionThreadReportID, isOffline]);
 
-    useOptimisticTransactionThread(report, reportActions, transactionThreadReportID);
+    useOptimisticTransactionThread(report, reportActions, transactionThreadReportID, !!reportActionIDFromRoute);
 
     const hasHeldPublicRoomJoin = useRef(false);
 

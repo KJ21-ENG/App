@@ -111,16 +111,16 @@ describe('useOptimisticTransactionThread', () => {
         expect(await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${THREAD_REPORT_ID}`)).toBeUndefined();
     });
 
-    it.each([CONST.PLATFORM.WEB, CONST.PLATFORM.MOBILE_WEB])('writes the thread online on %s', async (platform) => {
-        // Given a web browser, wide or on a phone, online, and a single-expense report whose thread report is not in Onyx
-        mockGetPlatform.mockReturnValue(platform);
+    it('writes nothing online while the server counts more expenses than are stored', async () => {
+        // Given a report with two expenses of which only one is stored
+        const incompleteReport = {...moneyReport, transactionCount: 2};
 
         // When the report page mounts the hook
-        renderHook(() => useOptimisticTransactionThread(moneyReport, reportActions, THREAD_REPORT_ID));
+        renderHook(() => useOptimisticTransactionThread(incompleteReport, reportActions, THREAD_REPORT_ID));
         await waitForBatchedUpdatesWithAct();
 
-        // Then the thread is written, so the stored expense shows before the answer
-        expect(await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${THREAD_REPORT_ID}`)).toMatchObject({reportID: THREAD_REPORT_ID, parentReportActionID: IOU_ACTION_ID});
+        // Then no thread is written, because the page would show the stored expense as the only one of the report
+        expect(await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${THREAD_REPORT_ID}`)).toBeUndefined();
     });
 
     it('writes nothing online for a report that has loaded before', async () => {

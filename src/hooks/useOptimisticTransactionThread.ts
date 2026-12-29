@@ -18,11 +18,12 @@ import {useEffect} from 'react';
 import useNetwork from './useNetwork';
 import useOnyxState from './useOnyxState';
 
-function useOptimisticTransactionThread(report: OnyxEntry<Report>, reportActions: ReportAction[], transactionThreadReportID: string | undefined) {
+function useOptimisticTransactionThread(report: OnyxEntry<Report>, reportActions: ReportAction[], transactionThreadReportID: string | undefined, isOpenedAtLinkedMessage = false) {
     const {isOffline} = useNetwork();
     const platform = getPlatform();
     const reportID = report?.reportID;
     const policyID = report?.policyID;
+    const transactionCount = report?.transactionCount ?? 1;
 
     const canWriteThread = useOnyxState((state) => {
         if (state[`${ONYXKEYS.COLLECTION.REPORT}${getNonEmptyStringOnyxID(transactionThreadReportID)}`]?.reportID) {
@@ -33,6 +34,10 @@ function useOptimisticTransactionThread(report: OnyxEntry<Report>, reportActions
         }
         // On Android a filled expense jumps once when the first answer arrives. Online, the native apps keep waiting for that answer, as before.
         if (platform === CONST.PLATFORM.ANDROID || platform === CONST.PLATFORM.IOS) {
+            return false;
+        }
+        // The stored actions can miss expenses that only the count from the server shows, and a linked message is placed with the answer.
+        if (transactionCount > 1 || isOpenedAtLinkedMessage) {
             return false;
         }
         // The "New" line and the read are held back only until the first load of the report. A report that is left with one expense
