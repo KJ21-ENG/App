@@ -24,6 +24,7 @@ import waitForBatchedUpdates from '../utils/waitForBatchedUpdates';
 
 const REPORT_ID = '1';
 const PUBLIC_ROOM_ID = '2';
+const EXPENSE_ACTION_ID = 'expense-action';
 
 // The real useRoute returns a stable object until the route actually changes, and the fetch effect keys off that
 // identity. Mirror it here, or every re-render would look like a navigation and fire its own openReport.
@@ -133,7 +134,7 @@ describe('ReportFetchHandler', () => {
 
     it.each([
         ['shows the stored expense before the first load', undefined, true],
-        ['waits for the first load when the route links a message', 'expense-action', false],
+        ['waits for the first load when the route links a message', EXPENSE_ACTION_ID, false],
     ] as const)('%s', async (_name, reportActionID, isThreadWritten) => {
         // Given a report with one stored expense on web, whose thread is not stored
         jest.mocked(getPlatform).mockReturnValue(CONST.PLATFORM.WEB);
@@ -150,8 +151,8 @@ describe('ReportFetchHandler', () => {
                 comment: {},
             },
             [`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${REPORT_ID}` as const]: {
-                'expense-action': {
-                    reportActionID: 'expense-action',
+                [EXPENSE_ACTION_ID]: {
+                    reportActionID: EXPENSE_ACTION_ID,
                     actionName: CONST.REPORT.ACTIONS.TYPE.IOU,
                     childReportID: threadReportID,
                     created: '2024-01-01 09:00:00.000',
