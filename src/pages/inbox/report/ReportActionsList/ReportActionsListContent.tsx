@@ -71,6 +71,7 @@ function ReportActionsListContent({reportID, onLayout}: ReportActionsListProps) 
         hasNewerActions,
         oldestUnreadReportAction,
         shouldWaitForFirstLoad,
+        isMissingUnreadState,
         transactionThreadReport,
         sortedReportActions,
         sortedVisibleReportActions,
@@ -116,6 +117,7 @@ function ReportActionsListContent({reportID, onLayout}: ReportActionsListProps) 
         isScrolledOverThreshold: hasScrolledOverThreshold || wasWaitingForFirstLoad,
         hasOnceLoadedReportActions: !!hasOnceLoadedReportActions,
         shouldWaitForFirstLoad,
+        isMissingUnreadState,
     });
 
     const {markNewestActionAsRead, completeSkippedMarkAsRead} = useMarkAsRead({
@@ -123,8 +125,8 @@ function ReportActionsListContent({reportID, onLayout}: ReportActionsListProps) 
         transactionThreadReport,
         sortedVisibleReportActions,
         isScrolledToEnd: !hasScrolledOverThreshold,
-        // A read before the first load would also cover the comments that load brings, which the user has not seen
-        hasNewerActions: hasNewerActions || shouldWaitForFirstLoad,
+        hasNewerActions,
+        shouldWaitForFirstLoad,
         // An RHP left under another screen is still mounted, so don't mark it read while it's out of focus
         shouldRequireScreenFocus: isInNarrowPaneModal,
         oldestUnreadReportActionID: oldestUnreadReportAction?.reportActionID,
@@ -146,7 +148,8 @@ function ReportActionsListContent({reportID, onLayout}: ReportActionsListProps) 
             renderedVisibleReportActions: listData,
             reportActionIDToDisplayIndex,
             hasScrolledOverThreshold,
-            markNewestActionAsRead,
+            // The button that jumps to the latest message must not mark the report as read before the first load either
+            markNewestActionAsRead: shouldWaitForFirstLoad ? completeSkippedMarkAsRead : markNewestActionAsRead,
             completeSkippedMarkAsRead,
             unreadMarkerReportActionID,
             unreadMarkerReportActionIndex: unreadMarkerListIndex,
