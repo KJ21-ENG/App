@@ -475,6 +475,7 @@ function BaseSelectionListWithSectionsImpl({
 }
 
 // Expose the caller's row type while keeping the implementation non-generic for React Compiler.
+// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- BaseSelectionListWithSectionsImpl types every row as ListItem, so it does not accept onSelectRow for the caller's row type. Each row it passes back is built from the caller's sections.
 const BaseSelectionListWithSections = BaseSelectionListWithSectionsImpl as <TItem extends ListItem>(props: SelectionListWithSectionsProps<TItem>) => React.JSX.Element;
 
 export default BaseSelectionListWithSections;

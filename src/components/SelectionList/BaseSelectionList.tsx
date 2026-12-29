@@ -567,6 +567,7 @@ function BaseSelectionListImpl({
 }
 
 function BaseSelectionList<TItem extends ListItem>(props: SelectionListProps<TItem>) {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- BaseSelectionListImpl types every row as ListItem, so it does not accept onSelectRow for the caller's row type. Each row it passes back is built from the caller's data.
     return <BaseSelectionListImpl {...(props as unknown as SelectionListProps<ListItem>)} />;
 }
 
