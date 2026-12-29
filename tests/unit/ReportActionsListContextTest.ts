@@ -226,7 +226,15 @@ describe('computeReportActionsSkeletonState', () => {
     it.each([
         ['shows the expense at once on web', {}, CONST.PLATFORM.WEB, false],
         ['waits on web while the thread of the expense is not stored', {transactionThreadReport: undefined}, CONST.PLATFORM.WEB, true],
-        ['waits on web when the report has loaded before, because the read is no longer held back', {hasOnceLoadedReportActions: true}, CONST.PLATFORM.WEB, true],
+        [
+            'waits on web when the thread has its read time, because the read is not held back then',
+            {transactionThreadReport: {...report, reportID: 'thread', lastReadTime: '2026-01-01 00:00:00.000'}},
+            CONST.PLATFORM.WEB,
+            true,
+        ],
+        ['waits on web when the report has loaded before, because the read is no longer held back', {hasOnceLoadedReportActions: true, isReportLoadPending: true}, CONST.PLATFORM.WEB, true],
+        ['waits on web when the server counts more expenses', {report: {...unreadReport, transactionCount: 2}}, CONST.PLATFORM.WEB, true],
+        ['waits on web when the report preview counts more expenses', {isSingleExpenseReport: false}, CONST.PLATFORM.WEB, true],
         ['waits in the Android app', {}, CONST.PLATFORM.ANDROID, true],
         ['waits in the iOS app', {}, CONST.PLATFORM.IOS, true],
     ] as const)('for an unread one-expense report, %s', (_name, overrides, platform, isSkeletonShown) => {
@@ -239,7 +247,9 @@ describe('computeReportActionsSkeletonState', () => {
             transactionThreadReport: {...report, reportID: 'thread'},
             isMissingReportActions: false,
             reportActionsLength: 1,
-            isReportLoadPending: true,
+            // The load is not in the queue yet, so no other reason for the skeleton hides the one under test
+            isReportLoadPending: false,
+            isLoadingInitialReportActions: undefined,
             ...overrides,
         });
 
