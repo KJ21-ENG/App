@@ -33,7 +33,10 @@ jest.mock('@react-navigation/native', () => {
     const actualNav = jest.requireActual<typeof Navigation>('@react-navigation/native');
     return {
         ...actualNav,
-        useRoute: () => mockedNavigate,
+        useRoute: () => ({key: 'k', name: 'Report', params: {}}),
+        usePreventRemove: () => {},
+        useFocusEffect: () => {},
+        useNavigation: () => ({navigate: mockedNavigate, addListener: () => () => {}, isFocused: () => true, getState: () => ({routes: [], index: 0}), getParent: () => undefined, setOptions: () => {}, dispatch: () => {}}),
         useIsFocused: () => true,
     };
 });
