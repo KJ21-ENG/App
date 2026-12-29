@@ -123,6 +123,31 @@ describe('useOptimisticTransactionThread', () => {
         expect(await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${THREAD_REPORT_ID}`)).toMatchObject({reportID: THREAD_REPORT_ID, parentReportActionID: IOU_ACTION_ID});
     });
 
+    it('writes nothing online for a report that has loaded before', async () => {
+        // Given a report that was loaded with two expenses and is left with one, for example by merging them, so its thread is not stored
+        await Onyx.merge(`${ONYXKEYS.COLLECTION.RAM_ONLY_REPORT_LOADING_STATE}${MONEY_REPORT_ID}`, {hasOnceLoadedReportActions: true});
+
+        // When the report page runs the hook with the remaining expense
+        renderHook(() => useOptimisticTransactionThread(moneyReport, reportActions, THREAD_REPORT_ID));
+        await waitForBatchedUpdatesWithAct();
+
+        // Then no thread is written, because the "New" line and the read are held back only until the first load of the report
+        expect(await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${THREAD_REPORT_ID}`)).toBeUndefined();
+    });
+
+    it('writes the thread offline for a report that has loaded before', async () => {
+        // Given the same report offline
+        await Onyx.merge(`${ONYXKEYS.COLLECTION.RAM_ONLY_REPORT_LOADING_STATE}${MONEY_REPORT_ID}`, {hasOnceLoadedReportActions: true});
+        mockIsOffline = true;
+
+        // When the report page runs the hook
+        renderHook(() => useOptimisticTransactionThread(moneyReport, reportActions, THREAD_REPORT_ID));
+        await waitForBatchedUpdatesWithAct();
+
+        // Then the thread is written as before, because offline no answer comes to fill the page
+        expect(await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${THREAD_REPORT_ID}`)).toMatchObject({reportID: THREAD_REPORT_ID, parentReportActionID: IOU_ACTION_ID});
+    });
+
     it.each([CONST.PLATFORM.ANDROID, CONST.PLATFORM.IOS])('writes nothing online on %s', async (platform) => {
         // Given a native app online and a single-expense report whose thread report is not in Onyx
         mockGetPlatform.mockReturnValue(platform);

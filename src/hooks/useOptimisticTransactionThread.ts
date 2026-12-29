@@ -16,25 +16,33 @@ import type {OnyxEntry} from 'react-native-onyx';
 import {useEffect} from 'react';
 
 import useNetwork from './useNetwork';
-import useOnyx from './useOnyx';
-
-function hasReportSelector(report: OnyxEntry<Report>) {
-    return !!report?.reportID;
-}
+import useOnyxState from './useOnyxState';
 
 function useOptimisticTransactionThread(report: OnyxEntry<Report>, reportActions: ReportAction[], transactionThreadReportID: string | undefined) {
     const {isOffline} = useNetwork();
     const platform = getPlatform();
-    // On Android a filled expense jumps once when the first answer arrives. Online, the native apps keep waiting for that answer, as before.
-    const canWriteThread = isOffline || (platform !== CONST.PLATFORM.ANDROID && platform !== CONST.PLATFORM.IOS);
-    const [hasTransactionThreadReport] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT}${getNonEmptyStringOnyxID(transactionThreadReportID)}`, {selector: hasReportSelector});
-
-    // An expense without a thread uses the fake ID, and the report page creates that thread itself.
-    const missingTransactionThreadReportID =
-        canWriteThread && !!transactionThreadReportID && transactionThreadReportID !== CONST.FAKE_REPORT_ID && !hasTransactionThreadReport ? transactionThreadReportID : undefined;
-    const parentReportActionID = missingTransactionThreadReportID ? reportActions.find((action) => action.childReportID === missingTransactionThreadReportID)?.reportActionID : undefined;
     const reportID = report?.reportID;
     const policyID = report?.policyID;
+
+    const canWriteThread = useOnyxState((state) => {
+        if (state[`${ONYXKEYS.COLLECTION.REPORT}${getNonEmptyStringOnyxID(transactionThreadReportID)}`]?.reportID) {
+            return false;
+        }
+        if (isOffline) {
+            return true;
+        }
+        // On Android a filled expense jumps once when the first answer arrives. Online, the native apps keep waiting for that answer, as before.
+        if (platform === CONST.PLATFORM.ANDROID || platform === CONST.PLATFORM.IOS) {
+            return false;
+        }
+        // The "New" line and the read are held back only until the first load of the report. A report that is left with one expense
+        // after that, for example by merging two expenses, keeps waiting for the answer.
+        return !state[`${ONYXKEYS.COLLECTION.RAM_ONLY_REPORT_LOADING_STATE}${getNonEmptyStringOnyxID(reportID)}`]?.hasOnceLoadedReportActions;
+    });
+
+    // An expense without a thread uses the fake ID, and the report page creates that thread itself.
+    const missingTransactionThreadReportID = canWriteThread && !!transactionThreadReportID && transactionThreadReportID !== CONST.FAKE_REPORT_ID ? transactionThreadReportID : undefined;
+    const parentReportActionID = missingTransactionThreadReportID ? reportActions.find((action) => action.childReportID === missingTransactionThreadReportID)?.reportActionID : undefined;
 
     useEffect(() => {
         if (!missingTransactionThreadReportID || !reportID || !parentReportActionID) {
