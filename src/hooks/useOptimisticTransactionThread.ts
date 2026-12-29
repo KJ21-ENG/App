@@ -32,9 +32,7 @@ function useOptimisticTransactionThread(report: OnyxEntry<Report>, reportActions
     // An expense without a thread uses the fake ID, and the report page creates that thread itself.
     const missingTransactionThreadReportID =
         canWriteThread && !!transactionThreadReportID && transactionThreadReportID !== CONST.FAKE_REPORT_ID && !hasTransactionThreadReport ? transactionThreadReportID : undefined;
-    const parentReportAction = missingTransactionThreadReportID ? reportActions.find((action) => action.childReportID === missingTransactionThreadReportID) : undefined;
-    const parentReportActionID = parentReportAction?.reportActionID;
-    const parentReportActionCreated = parentReportAction?.created;
+    const parentReportActionID = missingTransactionThreadReportID ? reportActions.find((action) => action.childReportID === missingTransactionThreadReportID)?.reportActionID : undefined;
     const reportID = report?.reportID;
     const policyID = report?.policyID;
 
@@ -42,8 +40,8 @@ function useOptimisticTransactionThread(report: OnyxEntry<Report>, reportActions
         if (!missingTransactionThreadReportID || !reportID || !parentReportActionID) {
             return;
         }
-        setOptimisticTransactionThread(missingTransactionThreadReportID, reportID, parentReportActionID, policyID, parentReportActionCreated);
-    }, [missingTransactionThreadReportID, reportID, parentReportActionID, policyID, parentReportActionCreated]);
+        setOptimisticTransactionThread(missingTransactionThreadReportID, reportID, parentReportActionID, policyID);
+    }, [missingTransactionThreadReportID, reportID, parentReportActionID, policyID]);
 }
 
 export default useOptimisticTransactionThread;

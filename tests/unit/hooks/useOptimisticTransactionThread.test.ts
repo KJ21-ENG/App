@@ -55,6 +55,8 @@ describe('useOptimisticTransactionThread', () => {
 
     beforeEach(async () => {
         await Onyx.clear();
+        // The write reads the time of the expense from the stored action
+        await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${MONEY_REPORT_ID}`, {[IOU_ACTION_ID]: reportActions.at(0)});
         await waitForBatchedUpdates();
         mockIsOffline = false;
         mockGetPlatform.mockReturnValue(CONST.PLATFORM.WEB);
@@ -78,7 +80,7 @@ describe('useOptimisticTransactionThread', () => {
             lastVisibleActionCreated: IOU_ACTION_CREATED,
         });
 
-        // And it has no read time, because the server takes over the read time that OpenReport sends and unread comments would become read
+        // And it has no read time, because a made-up one would hide the "New" line of comments the user has not read
         expect(threadReport?.lastReadTime).toBeUndefined();
     });
 
@@ -159,7 +161,7 @@ describe('useOptimisticTransactionThread', () => {
         renderHook(() => useOptimisticTransactionThread(moneyReport, reportActions, THREAD_REPORT_ID));
         await waitForBatchedUpdatesWithAct();
 
-        // Then the thread keeps its data, because the write would replace its last action time with an older one
+        // Then the thread keeps its data, because a stored thread already has everything the expense view needs
         expect(await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${THREAD_REPORT_ID}`)).toEqual(existingThread);
     });
 });
