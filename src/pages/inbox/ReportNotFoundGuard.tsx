@@ -11,6 +11,7 @@ import {shouldHideBillReport} from '@libs/BillUtils';
 import getNonEmptyStringOnyxID from '@libs/getNonEmptyStringOnyxID';
 import Log from '@libs/Log';
 import Navigation from '@libs/Navigation/Navigation';
+import {isTransactionThread} from '@libs/ReportActionsUtils';
 import {isReportNotFound, isReportTransactionThread, isValidReportIDFromPath} from '@libs/ReportUtils';
 import {logReceiptNotFound} from '@libs/telemetry/ReceiptObservability';
 import {getParentReportActionDeletionStatus} from '@libs/TransactionNavigationUtils';
@@ -59,7 +60,10 @@ function ReportNotFoundGuard({children}: ReportNotFoundGuardProps) {
     const isInvalidReportPath = !!routeParams?.reportID && !isValidReportIDFromPath(routeParams.reportID);
     const isLoading = isLoadingApp !== false || isLoadingReportData || (!isOffline && !!isLoadingInitialReportActions);
     // An expense thread that was set before its first load has no read time. It exists only on this device when the server refuses it.
-    const isRefusedOnFirstLoad = isReportNotFound(report) && !report?.lastReadTime && isReportTransactionThread(report);
+    // Its parent report may be missing here, so the parent action alone tells that it is an expense thread. Other reports skip that lookup.
+    const isRefusedWithoutReadTime = isReportNotFound(report) && !report?.lastReadTime;
+    const refusedParentReportAction = useParentReportAction(isRefusedWithoutReadTime ? report : undefined);
+    const isRefusedOnFirstLoad = isRefusedWithoutReadTime && isTransactionThread(refusedParentReportAction);
     const reportExists = (!!reportID && !isRefusedOnFirstLoad) || isOptimisticDelete || userLeavingStatus;
     // A pre-mounted destination for a report the submit has not created yet: offline drops the actions-loading
     // term above, so the guard would otherwise flash not-found until the optimistic report row lands. Only

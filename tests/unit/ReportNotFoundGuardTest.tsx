@@ -6,6 +6,7 @@ import ReportNotFoundGuard from '@pages/inbox/ReportNotFoundGuard';
 
 import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
+import type {Report} from '@src/types/onyx';
 
 import type * as ReactNavigationNative from '@react-navigation/native';
 
@@ -156,9 +157,11 @@ describe('ReportNotFoundGuard', () => {
     });
 
     describe('an expense thread the server refuses to open', () => {
-        async function storeRefusedThread(lastReadTime?: string) {
-            // An expense report with the IOU action of the expense, and the expense's thread with the refusal on it
-            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT}expense1`, {reportID: 'expense1', type: CONST.REPORT.TYPE.EXPENSE});
+        async function storeRefusedThread({lastReadTime, parentReportType = CONST.REPORT.TYPE.EXPENSE}: {lastReadTime?: string; parentReportType?: Report['type'] | null} = {}) {
+            // The report with the IOU action of the expense, and the expense's thread
+            if (parentReportType) {
+                await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT}expense1`, {reportID: 'expense1', type: parentReportType});
+            }
             await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}expense1`, {a1: {...actionR14932, reportActionID: 'a1', childReportID: REPORT_ID}});
             await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT}${REPORT_ID}`, {
                 reportID: REPORT_ID,
@@ -196,9 +199,27 @@ describe('ReportNotFoundGuard', () => {
             expect(isContentVisible()).toBe(false);
         });
 
+        it.each([
+            {description: 'whose report is not stored', parentReportType: null},
+            {description: 'of an invoice', parentReportType: CONST.REPORT.TYPE.INVOICE},
+        ])('shows the not-found page for a refused thread $description', async ({parentReportType}) => {
+            // Given a thread that was never loaded, where only the IOU action tells that it belongs to an expense
+            await storeRefusedThread({parentReportType});
+            renderGuard();
+            await waitForBatchedUpdates();
+            expect(isContentVisible()).toBe(true);
+
+            // When the server refuses it
+            await refuse();
+
+            // Then the not-found page shows, because the page would otherwise wait for comments that never come
+            expect(isNotFoundVisible()).toBe(true);
+            expect(isContentVisible()).toBe(false);
+        });
+
         it('keeps showing a thread that was loaded before', async () => {
             // Given a thread loaded on an earlier visit, so it has its read time
-            await storeRefusedThread('2026-01-01 09:00:00.000');
+            await storeRefusedThread({lastReadTime: '2026-01-01 09:00:00.000'});
             renderGuard();
             await waitForBatchedUpdates();
 

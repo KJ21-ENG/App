@@ -172,9 +172,9 @@ describe('ChatTransactionPreview', () => {
     describe('an expense whose thread is known but not stored', () => {
         const actionWithThread: ReportAction = {...iouAction, childReportID: 'thread1'};
 
-        const pressCard = async () => {
+        const pressCard = async ({isInSearch = false} = {}) => {
             render(
-                <ComposeProviders components={[OnyxListItemProvider]}>
+                <ComposeProviders components={isInSearch ? [OnyxListItemProvider, SearchScopeProvider] : [OnyxListItemProvider]}>
                     <ChatTransactionPreview
                         action={actionWithThread}
                         reportID="selfDM1"
@@ -210,6 +210,21 @@ describe('ChatTransactionPreview', () => {
                 lastVisibleActionCreated: actionWithThread.created,
             });
             expect(threadReport?.lastReadTime).toBeUndefined();
+            expect(navigateSpy).toHaveBeenCalledTimes(1);
+        });
+
+        it('sets nothing for a card in Search', async () => {
+            // Given a card in the search results whose expense is also stored
+            mockActiveRoute.mockReturnValue(`search?${SEARCH_CHAT_QUERY}`);
+            const navigateSpy = jest.spyOn(Navigation, 'navigate').mockImplementation(() => {});
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.TRANSACTION}transaction1`, {transactionID: 'transaction1', reportID: 'iou1', amount: 100, currency: 'USD'});
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}selfDM1`, {action1: actionWithThread});
+
+            // When the card is pressed
+            await pressCard({isInSearch: true});
+
+            // Then the thread is not stored, because the card shows the search results, which can differ from the stored expense
+            expect(await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}thread1`)).toBeUndefined();
             expect(navigateSpy).toHaveBeenCalledTimes(1);
         });
 

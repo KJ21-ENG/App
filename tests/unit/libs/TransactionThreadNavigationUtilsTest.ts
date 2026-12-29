@@ -189,6 +189,21 @@ describe('getReportIDToOpenForExpense', () => {
             expect(mockSetOptimisticTransactionThread).not.toHaveBeenCalled();
         });
 
+        it('sets the thread when only an earlier refusal is stored under its ID', async () => {
+            // Given a stored expense whose thread was refused before, which leaves a row with only the error
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionR14932.transactionID}`, buildTransaction(transactionR14932.transactionID, 'parent5'));
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}parent5`, {a1: buildIOUAction('a1', 'main_thread')});
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT}main_thread`, {errorFields: {notFound: {error: 'Not found'}}});
+            await waitForBatchedUpdates();
+            const expense: TransactionThreadNavigationDescriptor = {reportID: 'parent5', transaction: buildTransaction(transactionR14932.transactionID, 'parent5')};
+
+            // When it is opened again
+            getReportIDToOpenForExpense(expense, CONTEXT);
+
+            // Then the thread is set, because that row is not a report the page can show
+            expect(mockSetOptimisticTransactionThread).toHaveBeenCalledTimes(1);
+        });
+
         it('leaves a stored thread as it is', async () => {
             // Given a stored expense whose thread is already stored
             await Onyx.merge(`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionR14932.transactionID}`, buildTransaction(transactionR14932.transactionID, 'parent5'));

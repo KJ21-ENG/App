@@ -95,7 +95,7 @@ function setThreadOfStoredExpense({
 }) {
     const transactionID = getLinkedTransactionID(iouAction);
     const isExpenseStored = !!transactionID && !!getAllTransactions()[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`];
-    if (!threadReportID || !isExpenseStored || getReportOrDraftReport({reportID: threadReportID, reportDraft: {}})) {
+    if (!threadReportID || !isExpenseStored || getReportOrDraftReport({reportID: threadReportID, reportDraft: {}})?.reportID) {
         return;
     }
     setOptimisticTransactionThread(threadReportID, iouActionReportID, iouAction?.reportActionID, policyID);
