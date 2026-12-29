@@ -41,6 +41,20 @@ jest.mock('@react-navigation/native', () => {
     };
 });
 
+const mockMarkers: Array<string | null> = [];
+jest.mock('@hooks/useUnreadMarker', () => {
+    const actual = jest.requireActual<{default: (params: unknown) => {unreadMarkerReportActionID: string | null}}>('@hooks/useUnreadMarker');
+    return {
+        __esModule: true,
+        ...actual,
+        default: (params: unknown) => {
+            const result = actual.default(params);
+            mockMarkers.push(result.unreadMarkerReportActionID);
+            return result;
+        },
+    };
+});
+
 beforeAll(() =>
     Onyx.init({
         keys: ONYXKEYS,
@@ -154,12 +168,14 @@ function ReportActionsListWrapper() {
 
 test('count', async () => {
     const runs: Array<{commits: number; ms: number; first: number}> = [];
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 45; i++) {
         const commits: number[] = [];
+        mockMarkers.length = 0;
+        const start = jest.getRealSystemTime();
         const {unmount} = render(
             <Profiler
                 id="list"
-                onRender={(_id, _phase, actualDuration) => commits.push(actualDuration)}
+                onRender={() => commits.push(jest.getRealSystemTime() - start)}
             >
                 <ReportActionsListWrapper />
             </Profiler>,
@@ -169,19 +185,19 @@ test('count', async () => {
             await waitForBatchedUpdates();
         });
         if (i === 0) {
-            process.stderr.write(`SCRATCH lines=${screen.queryAllByText(/^New$/).length} nodes=${JSON.stringify(screen.toJSON()).length}\n`);
+            process.stderr.write(`SCRATCH markers=${mockMarkers.join('|')} nodes=${JSON.stringify(screen.toJSON()).length}\n`);
         }
-        runs.push({commits: commits.length, ms: commits.reduce((x, y) => x + y, 0), first: commits.at(0) ?? 0});
+        runs.push({commits: commits.length, ms: commits.at(-1) ?? 0, first: commits.at(0) ?? 0});
         unmount();
         await act(async () => {
             await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT}${REPORT_ID}`, {lastReadTime: '2026-12-28 00:00:00.000'});
             await waitForBatchedUpdates();
         });
     }
-    const warm = runs.slice(5);
+    const warm = runs.slice(15);
     const median = (values: number[]) => [...values].sort((x, y) => x - y).at(Math.floor(values.length / 2)) ?? 0;
     process.stderr.write(
-        `SCRATCH commits=${warm.map((r) => r.commits).join(',')} median_ms=${median(warm.map((r) => r.ms)).toFixed(1)} median_first_ms=${median(warm.map((r) => r.first)).toFixed(1)}\n`,
+        `SCRATCH hookCalls=${mockMarkers.length} commits=${warm.map((r) => r.commits).join(',')} all_ms=${warm.map((r) => r.ms).join(',')} median_ms=${median(warm.map((r) => r.ms)).toFixed(1)} median_first_ms=${median(warm.map((r) => r.first)).toFixed(1)}\n`,
     );
-    expect(runs).toHaveLength(25);
+    expect(runs).toHaveLength(45);
 }, 240000);
