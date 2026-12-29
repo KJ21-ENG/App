@@ -333,7 +333,7 @@ type DuplicatePolicyDataOptions = {
     policyID?: string;
     targetPolicyID?: string;
     parts: Part[];
-    file?: File | CustomRNImageManipulatorResult;
+    file?: File;
     policyCategories?: PolicyCategories;
     policyTags?: PolicyTagLists;
     hasAcceptedTravelTerms?: boolean;
@@ -3551,7 +3551,7 @@ function buildPolicyData(options: BuildPolicyDataOptions): OnyxData<BuildPolicyD
     }
 
     // We need to clone the file to prevent non-indexable errors.
-    const clonedFile = file ? (createFile(file) as File) : undefined;
+    const clonedFile = file ? createFile(file) : undefined;
 
     const features = featuresMap?.reduce<Record<string, boolean>>((acc, feature) => {
         acc[feature.id] = !!feature.enabled;
@@ -3779,7 +3779,7 @@ function createDraftWorkspace({
     ];
 
     // We need to clone the file to prevent non-indexable errors.
-    const clonedFile = file ? (createFile(file) as File) : undefined;
+    const clonedFile = file ? createFile(file) : undefined;
 
     const params: CreateWorkspaceParams = {
         policyID,
@@ -4205,7 +4205,7 @@ function buildDuplicatePolicyData(sourcePolicy: Policy, options: DuplicatePolicy
     }
 
     // We need to clone the file to prevent non-indexable errors.
-    const clonedFile = file ? createFile(file as File) : undefined;
+    const clonedFile = file ? createFile(file) : undefined;
 
     const defaultDistanceRate = Object.values(PolicyUtils.getDistanceRateCustomUnit(newPolicy)?.rates ?? {})
         .filter((rate) => rate.enabled !== false)
@@ -7895,6 +7895,7 @@ function setPolicyDefaultReportTitle(
                 fieldList: {
                     [CONST.POLICY.FIELDS.FIELD_LIST_TITLE]: {...currentReportTitleField, pendingFields: {defaultValue: null}},
                 },
+                // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The report title screens read errors under defaultValue, but ErrorFields expects a message at the title key.
                 errorFields: {
                     fieldList: {
                         [CONST.POLICY.FIELDS.FIELD_LIST_TITLE]: {
