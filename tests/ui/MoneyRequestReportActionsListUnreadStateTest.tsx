@@ -249,6 +249,60 @@ describe('MoneyRequestReportActionsList unread state before the first load', () 
         expect(mockUseMarkAsRead).toHaveBeenCalledWith(expect.objectContaining({hasNewerActions: false, isScrolledToEnd: true}));
     });
 
+    it('marks a report longer than the panel as read when the newest comments come in pages after the first load', async () => {
+        // Given an unread report whose newest comment is not stored and whose end is out of view
+        const storedPage = mockUsePaginatedReportActions(REPORT_ID);
+        await openReport();
+        const scrollOptions = mockUseMoneyRequestReportScroll.mock.calls.at(-1)?.at(0);
+        act(() => {
+            scrollOptions?.onScrolledOverThresholdChange(true);
+        });
+        await waitForBatchedUpdatesWithAct();
+
+        // When the first load succeeds but newer pages are still missing
+        mockUsePaginatedReportActions.mockReturnValue({...storedPage, hasNewerActions: true});
+        await setLoadingState(true);
+
+        // Then the read is still held, because the user has not been shown the newest comments
+        expect(mockUseMarkAsRead).toHaveBeenLastCalledWith(expect.objectContaining({hasNewerActions: true}));
+        mockUseMarkAsRead.mockClear();
+
+        // When the last newer page comes in
+        mockUsePaginatedReportActions.mockReturnValue({...storedPage, hasNewerActions: false});
+        await act(async () => {
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT}${REPORT_ID}`, {lastReadTime: '2026-08-02 00:00:03.000'});
+        });
+        await waitForBatchedUpdatesWithAct();
+
+        // Then the held read can happen, as it would have on opening
+        expect(mockUseMarkAsRead).toHaveBeenCalledWith(expect.objectContaining({hasNewerActions: false, isScrolledToEnd: true}));
+    });
+
+    it('does not count a report opened at an older comment as scrolled to its end when the newer pages come in', async () => {
+        // Given an unread report opened at an older comment, with the newer pages missing and its end out of view
+        const storedPage = mockUsePaginatedReportActions(REPORT_ID);
+        mockUsePaginatedReportActions.mockReturnValue({...storedPage, hasNewerActions: true});
+        await openReport();
+        const scrollOptions = mockUseMoneyRequestReportScroll.mock.calls.at(-1)?.at(0);
+        act(() => {
+            scrollOptions?.onScrolledOverThresholdChange(true);
+        });
+        await waitForBatchedUpdatesWithAct();
+        mockUseMarkAsRead.mockClear();
+
+        // When the first load succeeds and then the last newer page comes in
+        await setLoadingState(true);
+        mockUsePaginatedReportActions.mockReturnValue({...storedPage, hasNewerActions: false});
+        await act(async () => {
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT}${REPORT_ID}`, {lastReadTime: '2026-08-02 00:00:03.000'});
+        });
+        await waitForBatchedUpdatesWithAct();
+
+        // Then the report is not marked as read, because the user is still at the older comment
+        expect(mockUseMarkAsRead).toHaveBeenLastCalledWith(expect.objectContaining({hasNewerActions: false}));
+        expect(mockUseMarkAsRead).not.toHaveBeenCalledWith(expect.objectContaining({isScrolledToEnd: true}));
+    });
+
     it('does not mark the report as read when a jump to the latest message lands before the first load', async () => {
         // Given an unread report that waits for its first load
         const markNewestActionAsRead = jest.fn();
