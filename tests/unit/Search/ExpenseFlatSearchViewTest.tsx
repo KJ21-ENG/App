@@ -360,8 +360,7 @@ describe('ExpenseFlatSearchView', () => {
         {description: 'stores nothing for a deleted expense opened with Enter', reportID: CONST.REPORT.TRASH_REPORT_ID, shouldStore: false},
     ])('$description', async ({reportID, shouldStore}) => {
         // Given a focused expense row. A deleted expense has no page that could show its data.
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- test fixtures are intentionally partial SearchListItem rows
-        const data = createMockData(1).map((item) => ({...item, reportID}) as SearchListItem);
+        const data = createMockData(1).map((item) => ({...item, reportID}));
         const onStoreExpenseData = jest.fn();
         renderView({data, onStoreExpenseData});
         await waitForBatchedUpdates();
