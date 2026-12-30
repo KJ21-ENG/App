@@ -232,6 +232,14 @@ async function main() {
                 process.exit(1);
             }
             passed = checkFiles(files, verbose);
+            {
+                const target = path.resolve("src/components/PDFView/index.native.tsx");
+                const read = (name: string) => fs.readFileSync("scripts/rcprobe/" + name + ".txt", "utf8");
+                for (const name of ["old", "after-effect", "inline"]) {
+                    const lost = findLostCacheGuards(read("main"), read(name), target, target);
+                    console.log("RCPROBE", name, lost.length, JSON.stringify(lost));
+                }
+            }
             break;
         case 'check-changed':
             passed = await checkChangedFiles(remote ?? 'origin', verbose);
