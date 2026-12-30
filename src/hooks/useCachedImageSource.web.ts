@@ -66,7 +66,7 @@ function useCachedImageSource(source: ImageSource | undefined): ImageSource | nu
                 const blob = await response.blob();
 
                 // Store only the file, because the response keeps the URL it came from, which can hold the token
-                await cache.put(uri, new Response(blob, {headers: {'Content-Type': blob.type}}));
+                await cache.put(uri, new Response(blob));
 
                 objectURL = URL.createObjectURL(blob);
                 if (!revoked) {

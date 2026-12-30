@@ -2,6 +2,7 @@ import CONST from '@src/CONST';
 
 import addEncryptedAuthTokenToURL from './addEncryptedAuthTokenToURL';
 import canSendAuthTokenToURL from './canSendAuthTokenToURL';
+import {isSharedProductHost} from './ExperienceCookie';
 
 /**
  * Downloads a private image on the web.
@@ -15,7 +16,8 @@ function fetchAuthImage(url: string, encryptedAuthToken: string): Promise<Respon
         return fetch(url);
     }
 
-    if (new URL(url, window.location.origin).origin === window.location.origin) {
+    const isOnAppHost = url.startsWith('/') || isSharedProductHost();
+    if (isOnAppHost) {
         return fetch(url, {headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: encryptedAuthToken}});
     }
 

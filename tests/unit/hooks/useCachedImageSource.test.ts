@@ -23,6 +23,7 @@ let mockCachesOpen: jest.Mock;
 let mockCachesDelete: jest.Mock;
 let mockCreateObjectURL: jest.Mock;
 let mockRevokeObjectURL: jest.Mock;
+let mockResponseConstructor: jest.Mock;
 
 const createMockResponse = (ok = true) => {
     const clone = jest.fn<Response, []>();
@@ -50,7 +51,13 @@ beforeEach(() => {
     };
     Object.defineProperty(window, 'caches', {value: cachesMock, writable: true, configurable: true});
 
-    jest.spyOn(global, 'fetch').mockResolvedValue(createMockResponse());
+    // The fetch of the Jest setup is a mock already, so it keeps the calls of the previous test
+    jest.spyOn(global, 'fetch').mockClear().mockResolvedValue(createMockResponse());
+
+    // jsdom has no Response
+    mockResponseConstructor = jest.fn((body: Blob) => ({blob: () => Promise.resolve(body)}));
+    Object.defineProperty(window, 'Response', {value: mockResponseConstructor, writable: true, configurable: true});
+
     mockCreateObjectURL = jest.fn().mockReturnValue(MOCK_BLOB_URL);
     mockRevokeObjectURL = jest.fn();
     global.URL.createObjectURL = mockCreateObjectURL;
@@ -109,7 +116,8 @@ describe('useCachedImageSource', () => {
         });
 
         expect(global.fetch).toHaveBeenCalledWith(MOCK_URI, {headers: MOCK_HEADERS});
-        expect(mockCachePut).toHaveBeenCalledWith(MOCK_URI, expect.any(Response));
+        expect(mockResponseConstructor).toHaveBeenCalledWith(MOCK_BLOB);
+        expect(mockCachePut).toHaveBeenCalledWith(MOCK_URI, mockResponseConstructor.mock.results.at(0)?.value);
         expect(mockCreateObjectURL).toHaveBeenCalledWith(MOCK_BLOB);
     });
 
@@ -127,9 +135,8 @@ describe('useCachedImageSource', () => {
         // Then one request without a custom header is sent, and neither the key nor the stored copy holds the token
         expect(global.fetch).toHaveBeenCalledTimes(1);
         expect(global.fetch).toHaveBeenCalledWith(`${uri}?encryptedAuthToken=token`);
-        const [key, storedResponse] = mockCachePut.mock.calls.at(0) as [string, Response];
-        expect(key).toBe(uri);
-        expect(storedResponse.url).toBe('');
+        expect(mockResponseConstructor).toHaveBeenCalledWith(MOCK_BLOB);
+        expect(mockCachePut).toHaveBeenCalledWith(uri, mockResponseConstructor.mock.results.at(0)?.value);
     });
 
     it('should show the stored image without a request when the token changes', async () => {

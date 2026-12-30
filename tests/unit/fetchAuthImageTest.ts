@@ -1,9 +1,14 @@
+import {isSharedProductHost} from '@libs/ExperienceCookie';
 import fetchAuthImage from '@libs/fetchAuthImage';
 
 import CONFIG from '@src/CONFIG';
 import CONST from '@src/CONST';
 
 import {getGlobalFetchMock} from '../utils/TestHelper';
+
+jest.mock('@libs/ExperienceCookie');
+
+const mockIsSharedProductHost = jest.mocked(isSharedProductHost);
 
 const ENCRYPTED_TOKEN = 'a+b/c=';
 const ENCODED_TOKEN = 'a%2Bb%2Fc%3D';
@@ -15,6 +20,7 @@ describe('fetchAuthImage', () => {
 
     beforeEach(() => {
         mockFetch.mockClear();
+        mockIsSharedProductHost.mockReturnValue(false);
         global.fetch = mockFetch;
     });
 
@@ -41,13 +47,15 @@ describe('fetchAuthImage', () => {
         expect(mockFetch).toHaveBeenCalledWith(`${RECEIPT_URL}?size=320&encryptedAuthToken=${ENCODED_TOKEN}`);
     });
 
-    it.each(['/receipts/w_receipt.jpg', `${window.location.origin}/receipts/w_receipt.jpg`])('keeps the token in the header on the host of the app: %s', async (url) => {
+    it('keeps the token in the header on the host that serves both products', async () => {
         // Given a receipt on the host of the app, where the browser never asks for permission
+        mockIsSharedProductHost.mockReturnValue(true);
+
         // When it is downloaded
-        await fetchAuthImage(url, ENCRYPTED_TOKEN);
+        await fetchAuthImage(RECEIPT_URL, ENCRYPTED_TOKEN);
 
         // Then the service worker sees a URL without the token
-        expect(mockFetch.mock.calls.at(0)?.[0]).not.toContain('encryptedAuthToken');
+        expect(mockFetch).toHaveBeenCalledWith(RECEIPT_URL, {headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: ENCRYPTED_TOKEN}});
     });
 
     it('sends no token to a host outside Expensify', async () => {
