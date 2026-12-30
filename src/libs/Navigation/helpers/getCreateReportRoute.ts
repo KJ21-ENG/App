@@ -2,12 +2,10 @@ import getIsNarrowLayout from '@libs/getIsNarrowLayout';
 import Navigation from '@libs/Navigation/Navigation';
 import navigationRef from '@libs/Navigation/navigationRef';
 import TransitionTracker from '@libs/Navigation/TransitionTracker';
-import {isRecord} from '@libs/ObjectUtils';
 import isDefaultOwnQuery from '@libs/SearchOwnQueryUtils';
 import {buildCannedSearchQuery, buildSearchQueryJSON, getSearchRootParamsFromRootState, isDefaultExpenseReportsQuery} from '@libs/SearchQueryUtils';
 
 import CONST from '@src/CONST';
-import NAVIGATORS from '@src/NAVIGATORS';
 import type {Route} from '@src/ROUTES';
 import ROUTES, {DYNAMIC_ROUTES} from '@src/ROUTES';
 import SCREENS from '@src/SCREENS';
@@ -34,14 +32,13 @@ function getReportsRootRoute() {
     });
 }
 
-/** Puts Reports behind the open panel, once. Returns whether it was still missing. */
-function showPendingReportsPage(): boolean {
+/** Puts Reports behind the open panel, once. */
+function showPendingReportsPage() {
     if (!isReportsPagePending) {
-        return false;
+        return;
     }
     isReportsPagePending = false;
     Navigation.replaceFullscreenUnderRHP(getReportsRootRoute());
-    return true;
 }
 
 /**
@@ -70,28 +67,15 @@ function navigateOverReports(route: Route, reportsOptions?: LinkToOptions, panel
 
 /**
  * Runs when the right modal navigator is about to be removed. If Reports is not behind the panel yet, it is put there now, and React
- * Navigation then runs the same action again on the new state. A reset from the browser's back button carries the old page in its own
- * state, so it is cancelled and the panel is closed onto Reports instead. A reset to any other place, such as sign-out, is left alone.
+ * Navigation then runs the same action again on the new state, so the close lands on Reports.
  */
 function showPendingReportsPageBeforeRemove(event: EventArg<'beforeRemove', true, {action: NavigationAction}>) {
-    if (!showPendingReportsPage()) {
+    // A reset, such as going back several steps in the browser or signing out, brings its own pages. Reports must not appear behind a later panel.
+    if (event.data.action.type === CONST.NAVIGATION.ACTION_TYPE.RESET) {
+        isReportsPagePending = false;
         return;
     }
-
-    const {type, payload} = event.data.action;
-    if (type !== CONST.NAVIGATION.ACTION_TYPE.RESET || !isStateOnTabNavigator(payload)) {
-        return;
-    }
-    event.preventDefault();
-    Navigation.dismissModal();
-}
-
-function isStateOnTabNavigator(state: unknown): boolean {
-    if (!isRecord(state) || !Array.isArray(state.routes)) {
-        return false;
-    }
-    const lastRoute: unknown = state.routes.at(-1);
-    return isRecord(lastRoute) && lastRoute.name === NAVIGATORS.TAB_NAVIGATOR;
+    showPendingReportsPage();
 }
 
 function navigateToCreateReportWorkspaceSelection(options?: LinkToOptions) {

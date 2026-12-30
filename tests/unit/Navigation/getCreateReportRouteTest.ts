@@ -25,7 +25,6 @@ jest.mock('@libs/Navigation/Navigation', () => ({
     setNavigationActionToMicrotaskQueue: jest.fn((callback: () => void) => callback()),
     isTopmostRouteModalScreen: jest.fn(() => false),
     replaceFullscreenUnderRHP: jest.fn(),
-    dismissModal: jest.fn(),
 }));
 
 jest.mock('@libs/Navigation/TransitionTracker', () => ({
@@ -60,10 +59,10 @@ describe('getCreateReportRoute', () => {
     const mockRunAfterTransitions = jest.mocked(TransitionTracker.runAfterTransitions);
     const createdReportRoute = () => ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()});
     const finishPanelTransition = () => mockRunAfterTransitions.mock.calls.at(-1)?.at(0)?.callback();
-    const buildRemoveEvent = (action: {type: string; payload?: object}) => ({
+    const buildRemoveEvent = (type: string) => ({
         type: 'beforeRemove' as const,
         defaultPrevented: false,
-        data: {action},
+        data: {action: {type}},
         preventDefault: jest.fn(),
     });
     const expectReportToOpenBeforeReports = () => {
@@ -144,7 +143,7 @@ describe('getCreateReportRoute', () => {
     it('puts Reports behind the panel once when the panel is closed before its transition has finished', () => {
         // Given a created report whose panel is still opening
         navigateToCreatedReport('42');
-        const event = buildRemoveEvent({type: CONST.NAVIGATION.ACTION_TYPE.GO_BACK});
+        const event = buildRemoveEvent(CONST.NAVIGATION.ACTION_TYPE.GO_BACK);
 
         // When the panel is closed
         showPendingReportsPageBeforeRemove(event);
@@ -153,27 +152,31 @@ describe('getCreateReportRoute', () => {
         // Then Reports is there, and the close itself is not cancelled, since it runs again on the new state
         expect(mockReplaceFullscreenUnderRHP).toHaveBeenCalledTimes(1);
         expect(event.preventDefault).not.toHaveBeenCalled();
-        expect(Navigation.dismissModal).not.toHaveBeenCalled();
     });
 
-    it("closes the panel onto Reports when the browser's back button would restore the page the report was created from", () => {
+    it('leaves a reset alone and forgets the pending Reports page', () => {
+        // Given a created report whose panel is still opening
         navigateToCreatedReport('42');
-        const event = buildRemoveEvent({type: CONST.NAVIGATION.ACTION_TYPE.RESET, payload: {routes: [{name: NAVIGATORS.TAB_NAVIGATOR}]}});
 
-        showPendingReportsPageBeforeRemove(event);
+        // When a reset removes the panel, such as going back two steps in the browser, and another panel is closed right after it
+        showPendingReportsPageBeforeRemove(buildRemoveEvent(CONST.NAVIGATION.ACTION_TYPE.RESET));
+        showPendingReportsPageBeforeRemove(buildRemoveEvent(CONST.NAVIGATION.ACTION_TYPE.GO_BACK));
+        finishPanelTransition();
 
-        expect(mockReplaceFullscreenUnderRHP).toHaveBeenCalledTimes(1);
-        expect(event.preventDefault).toHaveBeenCalledTimes(1);
-        expect(Navigation.dismissModal).toHaveBeenCalledTimes(1);
+        // Then Reports appears neither behind the pages the reset brought nor behind the later panel
+        expect(mockReplaceFullscreenUnderRHP).not.toHaveBeenCalled();
     });
 
     it('leaves the removal of a panel alone when Reports is already behind it', () => {
-        const event = buildRemoveEvent({type: CONST.NAVIGATION.ACTION_TYPE.RESET, payload: {routes: [{name: NAVIGATORS.TAB_NAVIGATOR}]}});
+        // Given a created report whose panel has finished its transition
+        navigateToCreatedReport('42');
+        finishPanelTransition();
 
-        showPendingReportsPageBeforeRemove(event);
+        // When the panel is closed
+        showPendingReportsPageBeforeRemove(buildRemoveEvent(CONST.NAVIGATION.ACTION_TYPE.GO_BACK));
 
-        expect(mockReplaceFullscreenUnderRHP).not.toHaveBeenCalled();
-        expect(event.preventDefault).not.toHaveBeenCalled();
+        // Then Reports is not opened a second time
+        expect(mockReplaceFullscreenUnderRHP).toHaveBeenCalledTimes(1);
     });
 
     it('navigates to the Reports search root and then opens workspace selection in the microtask queue', () => {
