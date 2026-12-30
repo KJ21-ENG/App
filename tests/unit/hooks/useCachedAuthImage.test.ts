@@ -252,6 +252,23 @@ describe('useCachedAuthImage on phones', () => {
         unmount();
     });
 
+    it('looks again when an earlier image comes back', async () => {
+        // Given a stored image that was found, and another image shown in its place
+        const {result, rerender} = renderHook(({uri, isEnabled}: {uri: string; isEnabled: boolean}) => useCachedAuthImageOnPhones(uri, isEnabled), {
+            initialProps: {uri: MOCK_URI, isEnabled: true},
+        });
+        await waitFor(() => expect(result.current.cachedUri).toBe(MOCK_URI));
+        rerender({uri: OTHER_URI, isEnabled: false});
+
+        // When the first image comes back after its stored copy was deleted
+        mockGetCachePath.mockResolvedValue(null);
+        rerender({uri: MOCK_URI, isEnabled: true});
+
+        // Then the old answer is not used, so the image waits for a session instead of loading without a token
+        await waitFor(() => expect(result.current).toEqual({cachedUri: undefined, isChecking: false}));
+        expect(mockGetCachePath).toHaveBeenCalledTimes(2);
+    });
+
     it('ignores an answer that arrives after the image is gone', async () => {
         // Given a lookup that is still running
         let finishLookup: (path: string) => void = () => {};

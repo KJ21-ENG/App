@@ -40,6 +40,9 @@ const useCachedAuthImage: UseCachedAuthImage = (uri, isEnabled) => {
         };
     }, [uri, isChecking]);
 
+    // The stored copy can be deleted while another image is shown, so an image that comes back is looked up again
+    useEffect(() => () => setResult(undefined), [uri]);
+
     useEffect(() => {
         if (!isEnabled) {
             return;
