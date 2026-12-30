@@ -13,6 +13,7 @@ import type {PdfProps} from 'react-native-pdf';
 
 import React from 'react';
 import {Linking} from 'react-native';
+import ReactNativeBlobUtil from 'react-native-blob-util';
 
 const MOCK_JWT_AUTH_TOKEN = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiIxIn0.c2Vzc2lvbg';
 
@@ -192,11 +193,12 @@ describe('native PDF authorization', () => {
 
 describe('native PDF storage', () => {
     const RECEIPT_URL = 'https://www.expensify.com/receipts/w_1.pdf';
-    const {fs: mockFs} = jest.requireMock<{default: {fs: {dirs: {CacheDir: string}; unlink: jest.Mock}}}>('react-native-blob-util').default;
-    const getStoredPath = (sourceURL: string) => `${mockFs.dirs.CacheDir}/${getPDFCacheFileName(sourceURL)}`;
+    const getStoredPath = (sourceURL: string) => `${ReactNativeBlobUtil.fs.dirs.CacheDir}/${getPDFCacheFileName(sourceURL)}`;
+    let unlinkSpy: jest.SpyInstance;
 
     beforeEach(() => {
         jest.clearAllMocks();
+        unlinkSpy = jest.spyOn(ReactNativeBlobUtil.fs, 'unlink').mockResolvedValue(undefined);
     });
 
     it.each([
@@ -245,8 +247,8 @@ describe('native PDF storage', () => {
         fireEvent(screen.getByTestId('pdf'), 'error', new Error(`Load pdf failed. path=${getStoredPath(sourceURL)}`));
 
         // Then the file is removed, so the next session downloads the PDF instead of finding the error page again
-        expect(mockFs.unlink).toHaveBeenCalledTimes(1);
-        expect(mockFs.unlink).toHaveBeenCalledWith(getStoredPath(sourceURL));
+        expect(unlinkSpy).toHaveBeenCalledTimes(1);
+        expect(unlinkSpy).toHaveBeenCalledWith(getStoredPath(sourceURL));
         expect(onLoadError).toHaveBeenCalledTimes(1);
     });
 
@@ -265,7 +267,7 @@ describe('native PDF storage', () => {
         fireEvent(screen.getByTestId('pdf'), 'error', new Error('Password required or incorrect password.'));
 
         // Then the file stays, because it opens as soon as the password is entered
-        expect(mockFs.unlink).not.toHaveBeenCalled();
+        expect(unlinkSpy).not.toHaveBeenCalled();
         expect(onLoadError).not.toHaveBeenCalled();
     });
 
@@ -283,7 +285,7 @@ describe('native PDF storage', () => {
         fireEvent(screen.getByTestId('pdf'), 'error', new Error('Load pdf failed. path=/documents/invoice.pdf'));
 
         // Then only the name in the cache folder is cleared, where no copy of a local file exists
-        expect(mockFs.unlink).toHaveBeenCalledTimes(1);
-        expect(mockFs.unlink).toHaveBeenCalledWith(getStoredPath(localURL));
+        expect(unlinkSpy).toHaveBeenCalledTimes(1);
+        expect(unlinkSpy).toHaveBeenCalledWith(getStoredPath(localURL));
     });
 });
