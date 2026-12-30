@@ -20,6 +20,18 @@ const clearAuthImagesCache = async () => {
     }
 };
 
+/** Saves a downloaded image. When that fails, the image is downloaded again the next time it is shown. */
+const storeImage = async (cache: Cache, uri: string, blob: Blob) => {
+    try {
+        // Store only the file, because the response keeps the URL it came from, which can hold the token
+        await cache.put(uri, new Response(blob));
+    } catch (error) {
+        if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+            await clearAuthImagesCache();
+        }
+    }
+};
+
 function useCachedImageSource(source: ImageSource | undefined): ImageSource | null | undefined {
     const uri = typeof source === 'object' ? source.uri : undefined;
     const hasHeaders = typeof source === 'object' && !!source.headers;
@@ -64,16 +76,15 @@ function useCachedImageSource(source: ImageSource | undefined): ImageSource | nu
                 }
 
                 const blob = await response.blob();
-
-                // Store only the file, because the response keeps the URL it came from, which can hold the token
-                await cache.put(uri, new Response(blob));
-
                 objectURL = URL.createObjectURL(blob);
                 if (!revoked) {
                     setCachedUri(objectURL);
                 } else {
                     URL.revokeObjectURL(objectURL);
                 }
+
+                // The image is on screen already, so saving it, which takes longer when many images arrive together, doesn't delay it
+                await storeImage(cache, uri, blob);
             } catch (error) {
                 if (error instanceof DOMException && error.name === 'QuotaExceededError') {
                     await clearAuthImagesCache();

@@ -16,8 +16,7 @@ function fetchAuthImage(url: string, encryptedAuthToken: string): Promise<Respon
         return fetch(url);
     }
 
-    const isOnAppHost = url.startsWith('/') || isSharedProductHost();
-    if (isOnAppHost) {
+    if (url.startsWith('/') || isSharedProductHost()) {
         return fetch(url, {headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: encryptedAuthToken}});
     }
 

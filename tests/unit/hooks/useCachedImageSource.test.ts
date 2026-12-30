@@ -160,6 +160,37 @@ describe('useCachedImageSource', () => {
         expect(global.fetch).not.toHaveBeenCalled();
     });
 
+    it('should show the image without waiting until it is stored', async () => {
+        // Given a browser that never finishes storing
+        mockCachePut.mockReturnValue(new Promise(() => {}));
+
+        // When a new image is shown
+        const source: ImageSource = {uri: MOCK_URI, headers: MOCK_HEADERS};
+        const {result} = renderHook(() => useCachedImageSource(source));
+
+        // Then the image is on screen while it is still being stored
+        await waitFor(() => {
+            expect(result.current).toEqual({uri: MOCK_BLOB_URL});
+        });
+        expect(mockCachePut).toHaveBeenCalledTimes(1);
+    });
+
+    it('should keep showing the image and clear the cache when there is no space to store it', async () => {
+        // Given a browser without space
+        mockCachePut.mockRejectedValue(new DOMException('Quota exceeded', 'QuotaExceededError'));
+
+        // When a new image is shown
+        const source: ImageSource = {uri: MOCK_URI, headers: MOCK_HEADERS};
+        const {result} = renderHook(() => useCachedImageSource(source));
+        await waitFor(() => {
+            expect(mockCachesDelete).toHaveBeenCalledWith(CONST.CACHE_NAME.AUTH_IMAGES);
+        });
+
+        // Then the downloaded image stays, without a second download
+        expect(result.current).toEqual({uri: MOCK_BLOB_URL});
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
     it('should fall back to original source when fetch fails', async () => {
         jest.spyOn(global, 'fetch').mockResolvedValue(createMockResponse(false));
 
