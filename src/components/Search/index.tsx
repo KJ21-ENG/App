@@ -1841,3 +1841,4 @@ const WrappedSearch = Sentry.withProfiler(Search);
 WrappedSearch.displayName = 'Search';
 
 export default WrappedSearch;
+// base check
