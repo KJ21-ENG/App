@@ -415,7 +415,7 @@ describe('ReceiptPDFOverlay', () => {
         it('shares one download with the full-screen viewer, and needs none on the next visit', async () => {
             // Given a receipt opened for the first time in the expense panel
             const firstVisit = renderOverlay({sourceURL: PROTECTED_URL, isAuthTokenRequired: true});
-            await waitFor(() => expect(screen.getByText('page-1')).toBeTruthy());
+            expect(await screen.findByText('page-1')).toBeTruthy();
             expect([...mockDocumentFiles]).toEqual(['blob:receipt-1']);
 
             // When the full-screen viewer opens the same receipt
@@ -432,7 +432,7 @@ describe('ReceiptPDFOverlay', () => {
             renderOverlay({sourceURL: PROTECTED_URL, isAuthTokenRequired: true});
 
             // Then the receipt is drawn from the cache
-            await waitFor(() => expect(screen.getByText('page-1')).toBeTruthy());
+            expect(await screen.findByText('page-1')).toBeTruthy();
             expect(fetchPDF).toHaveBeenCalledTimes(1);
         });
 
@@ -442,7 +442,7 @@ describe('ReceiptPDFOverlay', () => {
             mockPageSize.originalWidth = 900;
             mockPageSize.originalHeight = 300;
             renderOverlay({sourceURL: PROTECTED_URL, isAuthTokenRequired: true});
-            await waitFor(() => expect(screen.getByText('page-1')).toBeTruthy());
+            expect(await screen.findByText('page-1')).toBeTruthy();
             const pageTop = getPageTop();
 
             // When the session gets a new token

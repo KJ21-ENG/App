@@ -48,7 +48,7 @@ function createDownload(file = createFile(), ok = true) {
     return createMock<Response>({ok, url: SOURCE_URL, blob: () => Promise.resolve(file)});
 }
 
-function restoreProperty(target: object, name: string, descriptor: PropertyDescriptor | undefined) {
+function restoreProperty(target: typeof globalThis | typeof URL, name: string, descriptor: PropertyDescriptor | undefined) {
     if (descriptor) {
         Object.defineProperty(target, name, descriptor);
         return;
