@@ -540,10 +540,6 @@ function TransactionReceiptModalContent({navigation, route}: AttachmentModalScre
         let localUri = imageUri;
         let isEdited = false;
         try {
-            if (shouldFetchOnEdit) {
-                localUri = await fetchImageForEdit(imageUri, () => latestAuthToken.current ?? '');
-                releaseImage = createFetchedImage(imageUri, localUri).release;
-            }
             const editedImage = await cropOrRotateImageWithMaxSize(localUri, [editAction], {compress: 1, name: fileName, type: fileType}, CONST.API_ATTACHMENT_VALIDATIONS.MAX_SIZE);
             // The edit is still applied so the flow behaves as before, but the receipt the user sees is unchanged
             if ('isOriginalFallback' in editedImage && editedImage.isOriginalFallback) {
