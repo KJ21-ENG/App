@@ -50,7 +50,8 @@ beforeEach(() => {
     };
     Object.defineProperty(window, 'caches', {value: cachesMock, writable: true, configurable: true});
 
-    jest.spyOn(global, 'fetch').mockResolvedValue(createMockResponse());
+    // jest.restoreAllMocks() keeps the calls of the default fetch mock from jest/setup.ts, so they are cleared here
+    jest.spyOn(global, 'fetch').mockReset().mockResolvedValue(createMockResponse());
     mockCreateObjectURL = jest.fn().mockReturnValue(MOCK_BLOB_URL);
     mockRevokeObjectURL = jest.fn();
     global.URL.createObjectURL = mockCreateObjectURL;

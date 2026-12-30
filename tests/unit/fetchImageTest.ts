@@ -34,7 +34,7 @@ const ATTACKER_IMAGE_URL = 'https://attacker.example/receipt.jpg';
 function loadWebFetchImage(): typeof fetchImage {
     let webFetchImage: typeof fetchImage | undefined;
     jest.isolateModules(() => {
-        webFetchImage = jest.requireActual<{default: typeof fetchImage}>('../../src/libs/fetchImage/index.ts').default;
+        webFetchImage = jest.requireActual<{default: typeof fetchImage}>('../../src/libs/fetchImage/index.web.ts').default;
     });
 
     if (!webFetchImage) {

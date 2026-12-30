@@ -1,9 +1,10 @@
-import fetchAuthImage from '@libs/fetchAuthImage';
+import fetchAuthImage from '@libs/fetchAuthImage.web';
 
 import CONFIG from '@src/CONFIG';
 import CONST from '@src/CONST';
 
 import createMock from '../utils/createMock';
+import {getGlobalFetchMock} from '../utils/TestHelper';
 
 const ENCRYPTED_TOKEN = 'a+b/c=';
 const RECEIPT_URL = `${CONFIG.EXPENSIFY.EXPENSIFY_URL}receipts/w_receipt.jpg`;
@@ -11,13 +12,13 @@ const TOKEN_HEADERS = {headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: ENCRYPTED_TO
 
 describe('fetchAuthImage', () => {
     const originalFetch = global.fetch;
-    const mockFetch = jest.fn<Promise<Response>, [string, RequestInit?]>();
+    const mockFetch = getGlobalFetchMock();
     const receiptResponse = createMock<Response>({ok: true});
 
     beforeEach(() => {
         mockFetch.mockReset();
         mockFetch.mockResolvedValue(receiptResponse);
-        global.fetch = createMock<typeof fetch>(mockFetch);
+        global.fetch = mockFetch;
     });
 
     afterAll(() => {
