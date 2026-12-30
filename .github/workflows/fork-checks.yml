@@ -43,7 +43,7 @@ on:
         default: ''
         type: string
       rc_files:
-        description: Space-separated .ts/.tsx files for the React Compiler check. Empty = job no-ops.
+        description: Changed .ts/.tsx files. The React Compiler job runs when this is not empty and finds the files itself.
         required: false
         default: ''
         type: string
@@ -63,7 +63,7 @@ on:
         default: ''
         type: string
       merge_base:
-        description: Merge-base with upstream main; keys the ESLint cache per upstream sync instead of per commit. Empty = fall back to sha/branch.
+        description: Merge-base with upstream main. The React Compiler check compares against it; it also keys the ESLint cache.
         required: false
         default: ''
         type: string
@@ -311,14 +311,28 @@ jobs:
       - name: React Compiler compliance check
         env:
           RC_FILES: ${{ inputs.rc_files }}
+          MERGE_BASE: ${{ inputs.merge_base }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$RC_FILES" ]; then
             echo "::notice::No rc_files provided; nothing to check."
             exit 0
           fi
-          # shellcheck disable=SC2086
-          npm run react-compiler-compliance-check check $RC_FILES
+          # Same rule as upstream's React Compiler Compliance Check on a pull request: a new file must compile, and a
+          # changed file may not lose compilation or caching that it has on upstream main.
+          if [[ ! "$MERGE_BASE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The React Compiler check needs merge_base, the merge-base with upstream main."
+            exit 1
+          fi
+          git fetch --quiet --depth=1 --no-tags https://github.com/Expensify/App.git "$MERGE_BASE"
+          git update-ref refs/heads/main "$MERGE_BASE"
+          git remote add upstream-base "file://$PWD"
+          # Without a pull request, upstream's script finds the changed files itself only when CI is off.
+          CI=false GITHUB_BASE_REF=main npm run react-compiler-compliance-check -- check-changed --remote=upstream-base --verbose
+          if [ "$(git rev-parse upstream-base/main)" != "$MERGE_BASE" ]; then
+            echo "::error::The React Compiler check compared against another commit than merge_base."
+            exit 1
+          fi
 
   jest:
     name: Jest (targeted)
