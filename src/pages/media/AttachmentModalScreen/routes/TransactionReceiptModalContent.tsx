@@ -334,7 +334,7 @@ function TransactionReceiptModalContent({navigation, route}: AttachmentModalScre
     // An expired session can still have a token while the displayed image requests reauthentication.
     const hasUsableToken = !!session?.encryptedAuthToken && (isDelegateSession(session) || (!!session.creationDate && !isExpiredSession(session.creationDate)));
     // Native downloads a local copy for Rotate and Crop when the viewer opens. Web takes the copy that the viewer saved, and only when an edit needs it.
-    const sourceToFetch = isNative && needsDownload && isImage && hasUsableToken ? source : undefined;
+    const sourceToFetch = needsDownload && isImage && hasUsableToken ? source : undefined;
     const getAuthToken = useEffectEvent(() => session?.encryptedAuthToken);
     // The session can refresh while an edit downloads its image, and the press handler only sees the session from the press.
     const latestAuthToken = useRef(session?.encryptedAuthToken);
