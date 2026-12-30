@@ -1,12 +1,18 @@
+import getIsNarrowLayout from '@libs/getIsNarrowLayout';
 import Navigation from '@libs/Navigation/Navigation';
 import navigationRef from '@libs/Navigation/navigationRef';
+import TransitionTracker from '@libs/Navigation/TransitionTracker';
+import {isRecord} from '@libs/ObjectUtils';
 import isDefaultOwnQuery from '@libs/SearchOwnQueryUtils';
 import {buildCannedSearchQuery, buildSearchQueryJSON, getSearchRootParamsFromRootState, isDefaultExpenseReportsQuery} from '@libs/SearchQueryUtils';
 
 import CONST from '@src/CONST';
+import NAVIGATORS from '@src/NAVIGATORS';
 import type {Route} from '@src/ROUTES';
 import ROUTES, {DYNAMIC_ROUTES} from '@src/ROUTES';
 import SCREENS from '@src/SCREENS';
+
+import type {EventArg, NavigationAction} from '@react-navigation/native';
 
 import type {LinkToOptions} from './linkTo/types';
 
@@ -14,9 +20,8 @@ import createDynamicRoute from './dynamicRoutesUtils/createDynamicRoute';
 import getTopmostFullScreenRoute from './getTopmostFullScreenRoute';
 import isSearchTopmostFullScreenRoute from './isSearchTopmostFullScreenRoute';
 
-type GetCreateReportRouteParams = {
-    reportID: string;
-};
+/** Whether the panel opened by navigateOverReports still has the previous page behind it instead of Reports. */
+let isReportsPagePending = false;
 
 function getReportsRootQuery() {
     return buildCannedSearchQuery({type: CONST.SEARCH.DATA_TYPES.EXPENSE_REPORT});
@@ -29,11 +34,75 @@ function getReportsRootRoute() {
     });
 }
 
-function navigateToCreateReportWorkspaceSelection(options?: LinkToOptions) {
-    Navigation.navigate(getReportsRootRoute(), options);
+/** Puts Reports behind the open panel, once. Returns whether it was still missing. */
+function showPendingReportsPage(): boolean {
+    if (!isReportsPagePending) {
+        return false;
+    }
+    isReportsPagePending = false;
+    Navigation.replaceFullscreenUnderRHP(getReportsRootRoute());
+    return true;
+}
+
+/**
+ * Opens a panel over Reports, so that going back from it returns to Reports.
+ *
+ * Drawing Reports takes much longer than drawing the panel. When Reports is not open yet, the panel opens first, over the current page,
+ * and Reports replaces that page when the panel has finished its transition, or when the panel is closed before that.
+ */
+function navigateOverReports(route: Route, reportsOptions?: LinkToOptions, panelOptions?: LinkToOptions) {
+    // On a narrow layout the panel covers the page behind it and swiping back shows that page, so Reports has to be there from the start.
+    if (isSearchTopmostFullScreenRoute() || Navigation.isTopmostRouteModalScreen() || !!reportsOptions?.forceReplace || getIsNarrowLayout()) {
+        isReportsPagePending = false;
+        Navigation.navigate(getReportsRootRoute(), reportsOptions);
+        Navigation.setNavigationActionToMicrotaskQueue(() => {
+            Navigation.navigate(route, panelOptions);
+        });
+        return;
+    }
+
     Navigation.setNavigationActionToMicrotaskQueue(() => {
-        Navigation.navigate(createDynamicRoute(DYNAMIC_ROUTES.NEW_REPORT_WORKSPACE_SELECTION.path));
+        isReportsPagePending = true;
+        Navigation.navigate(route, {...panelOptions, skipMatchingFullScreenRoute: true});
+        TransitionTracker.runAfterTransitions({callback: showPendingReportsPage, waitForUpcomingTransition: 'navigation'});
     });
+}
+
+/**
+ * Runs when the right modal navigator is about to be removed. If Reports is not behind the panel yet, it is put there now, and React
+ * Navigation then runs the same action again on the new state. A reset from the browser's back button carries the old page in its own
+ * state, so it is cancelled and the panel is closed onto Reports instead. A reset to any other place, such as sign-out, is left alone.
+ */
+function showPendingReportsPageBeforeRemove(event: EventArg<'beforeRemove', true, {action: NavigationAction}>) {
+    if (!showPendingReportsPage()) {
+        return;
+    }
+
+    const {type, payload} = event.data.action;
+    if (type !== CONST.NAVIGATION.ACTION_TYPE.RESET || !isStateOnTabNavigator(payload)) {
+        return;
+    }
+    event.preventDefault();
+    Navigation.dismissModal();
+}
+
+function isStateOnTabNavigator(state: unknown): boolean {
+    if (!isRecord(state) || !Array.isArray(state.routes)) {
+        return false;
+    }
+    const lastRoute: unknown = state.routes.at(-1);
+    return isRecord(lastRoute) && lastRoute.name === NAVIGATORS.TAB_NAVIGATOR;
+}
+
+function navigateToCreateReportWorkspaceSelection(options?: LinkToOptions) {
+    navigateOverReports(createDynamicRoute(DYNAMIC_ROUTES.NEW_REPORT_WORKSPACE_SELECTION.path, getReportsRootRoute()), options);
+}
+
+/**
+ * Opens a report that was just created over Reports. Used by every "Create report" button.
+ */
+function navigateToCreatedReport(reportID: string, options?: LinkToOptions) {
+    navigateOverReports(ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID, backTo: getReportsRootRoute()}), options, options);
 }
 
 /**
@@ -97,22 +166,14 @@ function navigateToCreatedReportInReports(reportID: string, {openReportsSearchRo
         return;
     }
 
-    const reportsRootRoute = getReportsRootRoute();
-    Navigation.navigate(reportsRootRoute, options);
-    Navigation.setNavigationActionToMicrotaskQueue(() => {
-        Navigation.navigate(ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID, backTo: reportsRootRoute}));
-    });
+    navigateOverReports(ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID, backTo: getReportsRootRoute()}), options);
 }
 
-function getCreateReportRoute({reportID}: GetCreateReportRouteParams): Route {
-    const activeRoute = Navigation.getActiveRoute();
-
-    if (isSearchTopmostFullScreenRoute()) {
-        return ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID, backTo: activeRoute});
-    }
-
-    return ROUTES.REPORT_WITH_ID.getRoute(reportID, undefined, undefined, activeRoute);
-}
-
-export default getCreateReportRoute;
-export {getCreatedReportDestination, getReportsRootRoute, navigateToCreatedReportInReports, navigateToCreateReportWorkspaceSelection};
+export {
+    getCreatedReportDestination,
+    getReportsRootRoute,
+    navigateToCreatedReport,
+    navigateToCreatedReportInReports,
+    navigateToCreateReportWorkspaceSelection,
+    showPendingReportsPageBeforeRemove,
+};

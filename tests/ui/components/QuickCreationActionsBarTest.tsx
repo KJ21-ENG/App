@@ -7,6 +7,7 @@ import QuickCreationActionsBar from '@components/Navigation/QuickCreationActions
 import OnyxListItemProvider from '@components/OnyxListItemProvider';
 
 import createDynamicRoute from '@libs/Navigation/helpers/dynamicRoutesUtils/createDynamicRoute';
+import {getReportsRootRoute} from '@libs/Navigation/helpers/getCreateReportRoute';
 import Navigation from '@libs/Navigation/Navigation';
 import {openTravelDotLink} from '@libs/openTravelDotLink';
 
@@ -35,6 +36,7 @@ jest.mock('@libs/Navigation/Navigation', () => ({
     getActiveRouteWithoutParams: jest.fn(() => ''),
     isNavigationReady: jest.fn(() => Promise.resolve()),
     isTopmostRouteModalScreen: jest.fn(() => false),
+    replaceFullscreenUnderRHP: jest.fn(),
 }));
 
 jest.mock('@libs/interceptAnonymousUser', () => jest.fn((callback: () => void) => callback()));
@@ -460,7 +462,7 @@ describe('QuickCreationActionsBar - domain preferred workspace', () => {
         expect(mockCreateNewReport).toHaveBeenCalledTimes(1);
         expect(mockCreateNewReport).toHaveBeenCalledWith(expect.objectContaining({policy: expect.objectContaining({id: PREFERRED_POLICY_ID})}));
         expect(mockCreateNewReport.mock.calls.at(0)?.at(0)).toHaveProperty('personalDetailsByLogins', expect.any(Object));
-        expect(Navigation.navigate).not.toHaveBeenCalledWith(createDynamicRoute(DYNAMIC_ROUTES.NEW_REPORT_WORKSPACE_SELECTION.path));
+        expect(Navigation.navigate).not.toHaveBeenCalledWith(createDynamicRoute(DYNAMIC_ROUTES.NEW_REPORT_WORKSPACE_SELECTION.path, getReportsRootRoute()), expect.anything());
     });
 });
 

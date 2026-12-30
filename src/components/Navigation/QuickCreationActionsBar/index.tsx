@@ -16,7 +16,7 @@ import {startDistanceRequest, startMoneyRequest} from '@libs/actions/IOU/MoneyRe
 import {createNewReport} from '@libs/actions/Report';
 import getNonEmptyStringOnyxID from '@libs/getNonEmptyStringOnyxID';
 import interceptAnonymousUser from '@libs/interceptAnonymousUser';
-import getCreateReportRoute, {getReportsRootRoute, navigateToCreateReportWorkspaceSelection} from '@libs/Navigation/helpers/getCreateReportRoute';
+import {navigateToCreatedReport, navigateToCreateReportWorkspaceSelection} from '@libs/Navigation/helpers/getCreateReportRoute';
 import Navigation from '@libs/Navigation/Navigation';
 import {openTravelDotLink} from '@libs/openTravelDotLink';
 import {generateReportID} from '@libs/ReportUtils';
@@ -82,12 +82,7 @@ function QuickCreationActionsBar() {
             personalDetailsByLogins: getPersonalDetailsByLogin(),
             shouldDismissEmptyReportsConfirmation,
         });
-        // Navigate to the Reports page first so getCreateReportRoute() resolves against
-        // the Search/Reports fullscreen context before opening the created report modal.
-        Navigation.navigate(getReportsRootRoute());
-        Navigation.setNavigationActionToMicrotaskQueue(() => {
-            Navigation.navigate(getCreateReportRoute({reportID: createdReportID}));
-        });
+        navigateToCreatedReport(createdReportID);
     };
 
     const createReport = useCreateReport({

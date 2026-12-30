@@ -22,7 +22,7 @@ import {WRITE_COMMANDS} from '@libs/API/types';
 import getIconForAction from '@libs/getIconForAction';
 import interceptAnonymousUser from '@libs/interceptAnonymousUser';
 import createDynamicRoute from '@libs/Navigation/helpers/dynamicRoutesUtils/createDynamicRoute';
-import getCreateReportRoute, {getReportsRootRoute, navigateToCreateReportWorkspaceSelection} from '@libs/Navigation/helpers/getCreateReportRoute';
+import {navigateToCreatedReport, navigateToCreateReportWorkspaceSelection} from '@libs/Navigation/helpers/getCreateReportRoute';
 import Navigation from '@libs/Navigation/Navigation';
 import {openTravelDotLink} from '@libs/openTravelDotLink';
 import {canSendInvoice, shouldShowPolicy} from '@libs/PolicyUtils';
@@ -156,12 +156,7 @@ function useCreateNavigationSuggestions(shouldBuildItems = true): NavigationSugg
                 personalDetailsByLogins: getPersonalDetailsByLogin(),
                 shouldDismissEmptyReportsConfirmation,
             });
-            // Navigate to the Reports page first so getCreateReportRoute() resolves against
-            // the Search/Reports fullscreen context before opening the created report modal.
-            Navigation.navigate(getReportsRootRoute(), {forceReplace: isReportInSearch});
-            Navigation.setNavigationActionToMicrotaskQueue(() => {
-                Navigation.navigate(getCreateReportRoute({reportID: createdReportID}), {forceReplace: isReportInSearch});
-            });
+            navigateToCreatedReport(createdReportID, {forceReplace: isReportInSearch});
         },
         onNavigateToWorkspaceSelection: () => navigateToCreateReportWorkspaceSelection({forceReplace: isOnSearchMoneyRequestReportPage()}),
         shouldHandleNavigationBack: false,

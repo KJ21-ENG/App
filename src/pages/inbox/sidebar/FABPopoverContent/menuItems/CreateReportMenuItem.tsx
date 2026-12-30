@@ -7,8 +7,7 @@ import usePermissions from '@hooks/usePermissions';
 import {useGetPersonalDetailsByLogin} from '@hooks/usePersonalDetailByLogin';
 
 import {createNewReport} from '@libs/actions/Report';
-import getCreateReportRoute, {getReportsRootRoute, navigateToCreateReportWorkspaceSelection} from '@libs/Navigation/helpers/getCreateReportRoute';
-import Navigation from '@libs/Navigation/Navigation';
+import {navigateToCreatedReport, navigateToCreateReportWorkspaceSelection} from '@libs/Navigation/helpers/getCreateReportRoute';
 
 import isOnSearchMoneyRequestReportPage from '@navigation/helpers/isOnSearchMoneyRequestReportPage';
 
@@ -63,12 +62,7 @@ function CreateReportMenuItem() {
             personalDetailsByLogins: getPersonalDetailsByLogin(),
             shouldDismissEmptyReportsConfirmation,
         });
-        // Navigate to the Reports page first so getCreateReportRoute() resolves against
-        // the Search/Reports fullscreen context before opening the created report modal.
-        Navigation.navigate(getReportsRootRoute(), {forceReplace: isReportInSearch});
-        Navigation.setNavigationActionToMicrotaskQueue(() => {
-            Navigation.navigate(getCreateReportRoute({reportID: createdReportID}), {forceReplace: isReportInSearch});
-        });
+        navigateToCreatedReport(createdReportID, {forceReplace: isReportInSearch});
     };
 
     const createReport = useCreateReport({

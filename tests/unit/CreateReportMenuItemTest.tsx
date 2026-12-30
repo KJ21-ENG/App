@@ -57,8 +57,7 @@ jest.mock('@libs/Navigation/Navigation', () => ({
 
 jest.mock('@libs/Navigation/helpers/getCreateReportRoute', () => ({
     __esModule: true,
-    default: () => 'report/1',
-    getReportsRootRoute: () => 'reports',
+    navigateToCreatedReport: jest.fn(),
     navigateToCreateReportWorkspaceSelection: jest.fn(),
 }));
 

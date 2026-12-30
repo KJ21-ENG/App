@@ -4,6 +4,7 @@ import FocusTrapExtraContainersContext from '@components/FocusTrap/FocusTrapExtr
 import RHPResizeHandle from '@components/RHPResizeHandle';
 import {expandedRHPProgress, thirdOverlayProgress, useWideRHPActions, useWideRHPState} from '@components/WideRHPContextProvider';
 
+import useBeforeRemove from '@hooks/useBeforeRemove';
 import useOnyx from '@hooks/useOnyx';
 import useResizableSingleRHP from '@hooks/useResizableSingleRHP';
 import useResponsiveLayout from '@hooks/useResponsiveLayout';
@@ -21,6 +22,7 @@ import useModalStackScreenOptions from '@libs/Navigation/AppNavigator/ModalStack
 import useRHPScreenOptions from '@libs/Navigation/AppNavigator/useRHPScreenOptions';
 import calculateSuperWideRHPWidth from '@libs/Navigation/helpers/calculateSuperWideRHPWidth';
 import calculateWideRHPWidth from '@libs/Navigation/helpers/calculateWideRHPWidth';
+import {showPendingReportsPageBeforeRemove} from '@libs/Navigation/helpers/getCreateReportRoute';
 import getSidePanelRHPShrink from '@libs/Navigation/helpers/getSidePanelRHPShrink';
 import RHP_FLOATING_CARD_INSET from '@libs/Navigation/helpers/rhpFloatingCardInset';
 import Navigation, {navigationRef} from '@libs/Navigation/Navigation';
@@ -270,6 +272,9 @@ function RightModalNavigator({navigation, route}: RightModalNavigatorProps) {
     const [resizeHandleElement, setResizeHandleElement] = useState<HTMLDivElement | null>(null);
     // A single card stacked on a wide one sizes itself (see useModalStackScreenOptions), so only the lone floating card needs the fixed stack box.
     const stackContentStyle = styles.singleRHPStackBox(isResizableFloatingRHP);
+
+    // "Create report" opens its panel before Reports is behind it. Closing the panel early must still end on Reports.
+    useBeforeRemove(showPendingReportsPageBeforeRemove);
 
     const screenListeners = {
         blur: () => {

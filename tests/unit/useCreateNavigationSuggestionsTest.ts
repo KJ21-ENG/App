@@ -6,7 +6,7 @@ import useCreateNavigationSuggestions from '@components/Search/SearchRouter/useC
 
 import {startDistanceRequest, startMoneyRequest} from '@libs/actions/IOU/MoneyRequest';
 import {createNewReport, startNewChat} from '@libs/actions/Report';
-import {navigateToCreateReportWorkspaceSelection} from '@libs/Navigation/helpers/getCreateReportRoute';
+import {navigateToCreatedReport, navigateToCreateReportWorkspaceSelection} from '@libs/Navigation/helpers/getCreateReportRoute';
 import Navigation from '@libs/Navigation/Navigation';
 import {openTravelDotLink} from '@libs/openTravelDotLink';
 // eslint-disable-next-line no-restricted-imports -- These tests preserve the paid-only TravelDot booking checks while using the real accessibility and provisioning helpers.
@@ -161,8 +161,7 @@ jest.mock('@libs/Navigation/helpers/dynamicRoutesUtils/createDynamicRoute', () =
 
 jest.mock('@libs/Navigation/helpers/getCreateReportRoute', () => ({
     __esModule: true,
-    default: ({reportID}: {reportID: string}) => `report/${reportID}`,
-    getReportsRootRoute: () => 'reports',
+    navigateToCreatedReport: jest.fn(),
     navigateToCreateReportWorkspaceSelection: jest.fn(),
 }));
 
@@ -483,7 +482,7 @@ describe('useCreateNavigationSuggestions', () => {
         expect(startDistanceRequest).toHaveBeenCalledWith(CONST.IOU.TYPE.CREATE, 'draft-report', expect.anything(), undefined, undefined, undefined, true);
     });
 
-    it('creates a report and navigates through the Reports root', () => {
+    it('creates a report and opens it over Reports', () => {
         // Given the Search router has handed its create callback to useCreateReport, with one approver's personal details available by login
         const personalDetailsByLogins: PersonalDetailsByLogin = {[APPROVER_EMAIL]: {accountID: 2, login: APPROVER_EMAIL}};
         const wrapper = ({children}: {children: ReactNode}) =>
@@ -495,7 +494,7 @@ describe('useCreateNavigationSuggestions', () => {
         const rules = {[`${ONYXKEYS.COLLECTION.RULE}rule-1`]: createMock<Rule>({scope: CONST.RULES.SCOPE.POLICY, scopeID: submitPolicy.id})};
         act(() => onCreateReport?.(submitPolicy, true, rules, true));
 
-        // Then the report is created on that workspace with the personal details from the context, and the Reports root is pushed first so back returns to the list
+        // Then the report is created on that workspace with the personal details from the context, and it is opened over Reports so back returns to the list
         expect(createNewReport).toHaveBeenCalledWith(
             expect.objectContaining({
                 hasViolations: false,
@@ -509,8 +508,7 @@ describe('useCreateNavigationSuggestions', () => {
             }),
         );
         expect(clearLastSearchParams).not.toHaveBeenCalled();
-        expect(Navigation.navigate).toHaveBeenNthCalledWith(1, 'reports', {forceReplace: false});
-        expect(Navigation.navigate).toHaveBeenNthCalledWith(2, 'report/created-report', {forceReplace: false});
+        expect(navigateToCreatedReport).toHaveBeenCalledWith('created-report', {forceReplace: false});
     });
 
     it('reads the underlying search report route when Create report actions run', () => {
@@ -526,8 +524,7 @@ describe('useCreateNavigationSuggestions', () => {
 
         // Then the route is read at action time, so both replace the Search report page instead of stacking on it
         expect(clearLastSearchParams).toHaveBeenCalledTimes(1);
-        expect(Navigation.navigate).toHaveBeenNthCalledWith(1, 'reports', {forceReplace: true});
-        expect(Navigation.navigate).toHaveBeenNthCalledWith(2, 'report/created-report', {forceReplace: true});
+        expect(navigateToCreatedReport).toHaveBeenCalledWith('created-report', {forceReplace: true});
         expect(navigateToCreateReportWorkspaceSelection).toHaveBeenCalledWith({forceReplace: true});
     });
 });

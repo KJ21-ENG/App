@@ -1,13 +1,17 @@
+import getIsNarrowLayout from '@libs/getIsNarrowLayout';
 import Navigation from '@libs/Navigation/Navigation';
+import TransitionTracker from '@libs/Navigation/TransitionTracker';
 import {buildCannedSearchQuery, buildQueryStringFromFilterFormValues, buildSearchQueryJSON, getSearchRootParamsFromRootState} from '@libs/SearchQueryUtils';
 
 import CONST from '@src/CONST';
 import createDynamicRoute from '@src/libs/Navigation/helpers/dynamicRoutesUtils/createDynamicRoute';
-import getCreateReportRoute, {
+import {
     getCreatedReportDestination,
     getReportsRootRoute,
+    navigateToCreatedReport,
     navigateToCreatedReportInReports,
     navigateToCreateReportWorkspaceSelection,
+    showPendingReportsPageBeforeRemove,
 } from '@src/libs/Navigation/helpers/getCreateReportRoute';
 import getTopmostFullScreenRoute from '@src/libs/Navigation/helpers/getTopmostFullScreenRoute';
 import isSearchTopmostFullScreenRoute from '@src/libs/Navigation/helpers/isSearchTopmostFullScreenRoute';
@@ -19,7 +23,17 @@ jest.mock('@libs/Navigation/Navigation', () => ({
     navigate: jest.fn(),
     getActiveRoute: jest.fn(),
     setNavigationActionToMicrotaskQueue: jest.fn((callback: () => void) => callback()),
+    isTopmostRouteModalScreen: jest.fn(() => false),
+    replaceFullscreenUnderRHP: jest.fn(),
+    dismissModal: jest.fn(),
 }));
+
+jest.mock('@libs/Navigation/TransitionTracker', () => ({
+    __esModule: true,
+    default: {runAfterTransitions: jest.fn(() => ({cancel: jest.fn()}))},
+}));
+
+jest.mock('@libs/getIsNarrowLayout', () => jest.fn(() => false));
 
 jest.mock('@libs/Navigation/navigationRef', () => ({
     isReady: jest.fn(() => false),
@@ -42,6 +56,24 @@ describe('getCreateReportRoute', () => {
     const mockIsSearchTopmostFullScreenRoute = jest.mocked(isSearchTopmostFullScreenRoute);
     const mockGetSearchRootParamsFromRootState = jest.mocked(getSearchRootParamsFromRootState);
     const mockGetTopmostFullScreenRoute = jest.mocked(getTopmostFullScreenRoute);
+    const mockReplaceFullscreenUnderRHP = jest.mocked(Navigation.replaceFullscreenUnderRHP);
+    const mockRunAfterTransitions = jest.mocked(TransitionTracker.runAfterTransitions);
+    const createdReportRoute = () => ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()});
+    const finishPanelTransition = () => mockRunAfterTransitions.mock.calls.at(-1)?.at(0)?.callback();
+    const buildRemoveEvent = (action: {type: string; payload?: object}) => ({
+        type: 'beforeRemove' as const,
+        defaultPrevented: false,
+        data: {action},
+        preventDefault: jest.fn(),
+    });
+    const expectReportToOpenBeforeReports = () => {
+        expect(mockNavigate).toHaveBeenCalledTimes(1);
+        expect(mockNavigate).toHaveBeenCalledWith(createdReportRoute(), {skipMatchingFullScreenRoute: true});
+        expect(mockReplaceFullscreenUnderRHP).not.toHaveBeenCalled();
+        finishPanelTransition();
+        expect(mockReplaceFullscreenUnderRHP).toHaveBeenCalledTimes(1);
+        expect(mockReplaceFullscreenUnderRHP).toHaveBeenCalledWith(getReportsRootRoute());
+    };
     const mockFocusedSearchScreen = (focusedScreen: string) =>
         mockGetTopmostFullScreenRoute.mockReturnValue({
             key: 'search-navigator',
@@ -62,6 +94,13 @@ describe('getCreateReportRoute', () => {
         mockIsSearchTopmostFullScreenRoute.mockReturnValue(false);
         mockGetSearchRootParamsFromRootState.mockReturnValue(undefined);
         mockFocusedSearchScreen(SCREENS.SEARCH.ROOT);
+        jest.mocked(getIsNarrowLayout).mockReturnValue(false);
+        jest.mocked(Navigation.isTopmostRouteModalScreen).mockReturnValue(false);
+    });
+
+    // The module remembers a pending Reports page, so no test may leave one behind.
+    afterEach(() => {
+        finishPanelTransition();
     });
 
     it('returns the Reports search root route', () => {
@@ -73,20 +112,68 @@ describe('getCreateReportRoute', () => {
         );
     });
 
-    it('returns the search money request report route when Search is the topmost fullscreen route', () => {
-        mockGetActiveRoute.mockReturnValue('search?q=type:expense');
-        mockIsSearchTopmostFullScreenRoute.mockReturnValue(true);
+    it('opens the created report first and puts Reports behind it when the panel has finished its transition', () => {
+        // Given the user is outside Search, where Reports is not drawn yet
+        // When a created report is opened
+        navigateToCreatedReport('42', {forceReplace: false});
 
-        expect(getCreateReportRoute({reportID: '42'})).toBe(
-            ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({
-                reportID: '42',
-                backTo: 'search?q=type:expense',
-            }),
-        );
+        // Then the report does not wait for Reports, which replaces the page behind it after the transition
+        expect(mockNavigate).toHaveBeenCalledTimes(1);
+        expect(mockNavigate).toHaveBeenCalledWith(createdReportRoute(), {forceReplace: false, skipMatchingFullScreenRoute: true});
+        expect(mockReplaceFullscreenUnderRHP).not.toHaveBeenCalled();
+        finishPanelTransition();
+        expect(mockReplaceFullscreenUnderRHP).toHaveBeenCalledWith(getReportsRootRoute());
     });
 
-    it('returns the default report route when Search is not the topmost fullscreen route', () => {
-        expect(getCreateReportRoute({reportID: '42'})).toBe(ROUTES.REPORT_WITH_ID.getRoute('42', undefined, undefined, 'workspace/123'));
+    it.each([
+        ['Search is open', () => mockIsSearchTopmostFullScreenRoute.mockReturnValue(true), undefined],
+        ['the layout is narrow', () => jest.mocked(getIsNarrowLayout).mockReturnValue(true), undefined],
+        ['another panel is open', () => jest.mocked(Navigation.isTopmostRouteModalScreen).mockReturnValue(true), undefined],
+        ['the open report has to be replaced', () => {}, {forceReplace: true}],
+    ])('navigates to Reports before opening the created report when %s', (_name, setUp, options) => {
+        setUp();
+
+        navigateToCreatedReport('42', options);
+
+        expect(mockNavigate).toHaveBeenCalledTimes(2);
+        expect(mockNavigate).toHaveBeenNthCalledWith(1, getReportsRootRoute(), options);
+        expect(mockNavigate).toHaveBeenNthCalledWith(2, createdReportRoute(), options);
+        expect(mockRunAfterTransitions).not.toHaveBeenCalled();
+    });
+
+    it('puts Reports behind the panel once when the panel is closed before its transition has finished', () => {
+        // Given a created report whose panel is still opening
+        navigateToCreatedReport('42');
+        const event = buildRemoveEvent({type: CONST.NAVIGATION.ACTION_TYPE.GO_BACK});
+
+        // When the panel is closed
+        showPendingReportsPageBeforeRemove(event);
+        finishPanelTransition();
+
+        // Then Reports is there, and the close itself is not cancelled, since it runs again on the new state
+        expect(mockReplaceFullscreenUnderRHP).toHaveBeenCalledTimes(1);
+        expect(event.preventDefault).not.toHaveBeenCalled();
+        expect(Navigation.dismissModal).not.toHaveBeenCalled();
+    });
+
+    it("closes the panel onto Reports when the browser's back button would restore the page the report was created from", () => {
+        navigateToCreatedReport('42');
+        const event = buildRemoveEvent({type: CONST.NAVIGATION.ACTION_TYPE.RESET, payload: {routes: [{name: NAVIGATORS.TAB_NAVIGATOR}]}});
+
+        showPendingReportsPageBeforeRemove(event);
+
+        expect(mockReplaceFullscreenUnderRHP).toHaveBeenCalledTimes(1);
+        expect(event.preventDefault).toHaveBeenCalledTimes(1);
+        expect(Navigation.dismissModal).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the removal of a panel alone when Reports is already behind it', () => {
+        const event = buildRemoveEvent({type: CONST.NAVIGATION.ACTION_TYPE.RESET, payload: {routes: [{name: NAVIGATORS.TAB_NAVIGATOR}]}});
+
+        showPendingReportsPageBeforeRemove(event);
+
+        expect(mockReplaceFullscreenUnderRHP).not.toHaveBeenCalled();
+        expect(event.preventDefault).not.toHaveBeenCalled();
     });
 
     it('navigates to the Reports search root and then opens workspace selection in the microtask queue', () => {
@@ -95,7 +182,7 @@ describe('getCreateReportRoute', () => {
         expect(mockNavigate).toHaveBeenCalledTimes(2);
         expect(mockNavigate).toHaveBeenNthCalledWith(1, getReportsRootRoute(), {forceReplace: true});
         expect(mockSetNavigationActionToMicrotaskQueue).toHaveBeenCalledTimes(1);
-        expect(mockNavigate).toHaveBeenNthCalledWith(2, createDynamicRoute(DYNAMIC_ROUTES.NEW_REPORT_WORKSPACE_SELECTION.path));
+        expect(mockNavigate).toHaveBeenNthCalledWith(2, createDynamicRoute(DYNAMIC_ROUTES.NEW_REPORT_WORKSPACE_SELECTION.path, getReportsRootRoute()), undefined);
     });
 
     it('opens the created report over the open reports search instead of switching to Reports', () => {
@@ -124,23 +211,21 @@ describe('getCreateReportRoute', () => {
         // Then Reports opens first so going back from the report returns to Reports
         expect(mockNavigate).toHaveBeenCalledTimes(2);
         expect(mockNavigate).toHaveBeenNthCalledWith(1, getReportsRootRoute(), undefined);
-        expect(mockNavigate).toHaveBeenNthCalledWith(2, ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()}));
+        expect(mockNavigate).toHaveBeenNthCalledWith(2, ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()}), undefined);
     });
 
-    it('navigates to Reports before opening the created report when Search is not the topmost fullscreen route and no reports search was opened', () => {
+    it('puts Reports behind the created report when Search is not the topmost fullscreen route and no reports search was opened', () => {
         // Given the user started the upgrade outside Search and has not opened a reports search, so no snapshot got the new report
         mockIsSearchTopmostFullScreenRoute.mockReturnValue(false);
 
         // When the created report is opened after the upgrade
         navigateToCreatedReportInReports('42', getCreatedReportDestination(1));
 
-        // Then Reports opens first so going back from the report returns to Reports instead of Inbox
-        expect(mockNavigate).toHaveBeenCalledTimes(2);
-        expect(mockNavigate).toHaveBeenNthCalledWith(1, getReportsRootRoute(), undefined);
-        expect(mockNavigate).toHaveBeenNthCalledWith(2, ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()}));
+        // Then the report opens and Reports follows behind it, so going back from the report returns to Reports instead of Inbox
+        expectReportToOpenBeforeReports();
     });
 
-    it('navigates to Reports before opening the created report when Search is not the topmost fullscreen route, even after My reports was opened', () => {
+    it('puts Reports behind the created report when Search is not the topmost fullscreen route, even after My reports was opened', () => {
         // Given the user started the upgrade from Home after last opening My reports, whose Search state is still kept
         const myReportsQuery = buildQueryStringFromFilterFormValues({type: CONST.SEARCH.DATA_TYPES.EXPENSE_REPORT, from: ['1']});
         mockIsSearchTopmostFullScreenRoute.mockReturnValue(false);
@@ -149,10 +234,8 @@ describe('getCreateReportRoute', () => {
         // When the created report is opened after the upgrade
         navigateToCreatedReportInReports('42', getCreatedReportDestination(1));
 
-        // Then Reports opens first, since only a search the user is on decides the list behind the report
-        expect(mockNavigate).toHaveBeenCalledTimes(2);
-        expect(mockNavigate).toHaveBeenNthCalledWith(1, getReportsRootRoute(), undefined);
-        expect(mockNavigate).toHaveBeenNthCalledWith(2, ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()}));
+        // Then Reports is the page behind the report, since only a search the user is on decides the list behind the report
+        expectReportToOpenBeforeReports();
     });
 
     it('adds the created report to Reports when My reports was opened earlier but Search is not the topmost fullscreen route', () => {
@@ -217,7 +300,7 @@ describe('getCreateReportRoute', () => {
         // Then Reports opens first, so the list behind the report shows it and going back returns to Reports
         expect(mockNavigate).toHaveBeenCalledTimes(2);
         expect(mockNavigate).toHaveBeenNthCalledWith(1, getReportsRootRoute(), undefined);
-        expect(mockNavigate).toHaveBeenNthCalledWith(2, ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()}));
+        expect(mockNavigate).toHaveBeenNthCalledWith(2, ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()}), undefined);
     });
 
     it('navigates to Reports before opening the created report when the Saved empty page is in focus above a Reports search root', () => {
@@ -234,7 +317,7 @@ describe('getCreateReportRoute', () => {
         expect(destination.additionalSnapshotHashes).toEqual([reportsRootQueryHash]);
         expect(mockNavigate).toHaveBeenCalledTimes(2);
         expect(mockNavigate).toHaveBeenNthCalledWith(1, getReportsRootRoute(), undefined);
-        expect(mockNavigate).toHaveBeenNthCalledWith(2, ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()}));
+        expect(mockNavigate).toHaveBeenNthCalledWith(2, ROUTES.SEARCH_MONEY_REQUEST_REPORT.getRoute({reportID: '42', backTo: getReportsRootRoute()}), undefined);
     });
 
     it('navigates to Reports before opening the created report when a partial Search state without an index ends with the Saved empty page', () => {
