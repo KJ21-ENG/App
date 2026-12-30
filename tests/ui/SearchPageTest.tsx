@@ -129,7 +129,7 @@ jest.mock('@react-navigation/core', () => ({
 type ListProps = {
     ref?: BaseSearchListProps['ref'];
     onEndReached?: () => void;
-    onViewableItemsChanged?: () => void;
+    onViewableItemsChanged?: BaseSearchListProps['onViewableItemsChanged'];
     onSelectRow?: (item: SearchListItem, shouldSetOptimisticPreviewData?: boolean, event?: ModifiedMouseEvent) => void;
     ListFooterComponent?: unknown;
 };
@@ -1864,6 +1864,77 @@ describe('SearchPageNarrow', () => {
             expect(mockSearch).toHaveBeenCalledWith(expect.objectContaining({offset: CONST.SEARCH.RESULTS_PAGE_SIZE}));
         });
 
+        describe('asking for the next page before the end of the list', () => {
+            const scrollToRow = (index: number) =>
+                act(async () => {
+                    const item = createMock<SearchListItem>({keyForList: `todo_${index}`});
+                    listProps.onViewableItemsChanged?.({viewableItems: [{index, item, key: `todo_${index}`, isViewable: true, timestamp: 0}], changed: []});
+                });
+            const settle = () =>
+                act(async () => {
+                    jest.runAllTimers();
+                });
+
+            it('asks once the user has scrolled and 30 rows or fewer are left', async () => {
+                // Given a to-do tab with a full first page and more on the server, opened with its first rows in view
+                await seedTodoReports(CONST.SEARCH.RESULTS_PAGE_SIZE + 10);
+                await seedTodoSnapshot(true);
+                renderPage(TODO_QUERY);
+                await settle();
+                mockSearch.mockClear();
+                await scrollToRow(10);
+
+                // When the user scrolls to where 31 rows are left
+                await scrollToRow(CONST.SEARCH.RESULTS_PAGE_SIZE - 32);
+                await settle();
+
+                // Then nothing is asked for yet
+                expect(mockSearch).not.toHaveBeenCalled();
+
+                // When the user scrolls one row further, without reaching the end
+                await scrollToRow(CONST.SEARCH.RESULTS_PAGE_SIZE - 31);
+                await settle();
+
+                // Then the next page is asked for
+                expect(mockSearch).toHaveBeenCalledWith(expect.objectContaining({offset: CONST.SEARCH.RESULTS_PAGE_SIZE}));
+            });
+
+            it('does not ask on opening, even when the window is so tall that 30 rows or fewer are left', async () => {
+                // Given a to-do tab with a full first page and more on the server
+                await seedTodoReports(CONST.SEARCH.RESULTS_PAGE_SIZE + 10);
+                await seedTodoSnapshot(true);
+                renderPage(TODO_QUERY);
+                await settle();
+                mockSearch.mockClear();
+
+                // When a tall window shows most of the rows at once and the list settles by a few rows
+                await scrollToRow(30);
+                await scrollToRow(34);
+                await settle();
+
+                // Then nothing is asked for, since nobody has scrolled
+                expect(mockSearch).not.toHaveBeenCalled();
+            });
+
+            it('leaves a page that failed to the end of the list', async () => {
+                // Given a to-do tab whose second page failed
+                await seedTodoReports(CONST.SEARCH.RESULTS_PAGE_SIZE * 2);
+                await seedTodoSnapshot(true, {offset: CONST.SEARCH.RESULTS_PAGE_SIZE, responseJsonCode: 500});
+                renderPage(TODO_QUERY);
+                await settle();
+                mockSearch.mockClear();
+
+                // When the user scrolls through the last rows
+                await scrollToRow(10);
+                await scrollToRow(30);
+                await scrollToRow(40);
+                await settle();
+
+                // Then the page is not asked for again on every row
+                expect(mockSearch).not.toHaveBeenCalled();
+            });
+        });
+
         it('asks for its next page without totals', async () => {
             // Given Drafts showing its first page, whose response carried the report count
             await seedTodoReports(CONST.SEARCH.RESULTS_PAGE_SIZE + 10);
@@ -2047,7 +2118,7 @@ describe('SearchPageNarrow', () => {
 
             // When the user scrolls back to the end
             await act(async () => {
-                listProps.onViewableItemsChanged?.();
+                listProps.onViewableItemsChanged?.({viewableItems: [], changed: []});
                 listProps.onEndReached?.();
             });
             await act(async () => {
