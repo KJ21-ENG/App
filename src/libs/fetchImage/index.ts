@@ -1,11 +1,7 @@
-import canSendAuthTokenToURL from '@libs/canSendAuthTokenToURL';
-
-import CONST from '@src/CONST';
+import fetchAuthImage from '@libs/fetchAuthImage';
 
 export default async function fetchImage(source: string, authToken: string) {
-    const response = await fetch(source, {
-        headers: canSendAuthTokenToURL(source) ? {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: authToken} : undefined,
-    });
+    const response = await fetchAuthImage(source, authToken);
     if (!response.ok) {
         throw new Error(`Failed to download receipt image (HTTP ${response.status})`);
     }

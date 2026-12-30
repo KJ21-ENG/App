@@ -1,4 +1,5 @@
 import {getErrorMessage} from '@libs/ErrorUtils';
+import fetchAuthImage from '@libs/fetchAuthImage';
 import Log from '@libs/Log';
 
 import CONST from '@src/CONST';
@@ -52,7 +53,8 @@ function useCachedImageSource(source: ImageSource | undefined): ImageSource | nu
                     return;
                 }
 
-                const response = await fetch(uri, {headers: source.headers});
+                const authToken = source.headers?.[CONST.CHAT_ATTACHMENT_TOKEN_KEY];
+                const response = await (authToken ? fetchAuthImage(uri, authToken) : fetch(uri, {headers: source.headers}));
 
                 if (!response.ok) {
                     if (!revoked) {
@@ -61,10 +63,11 @@ function useCachedImageSource(source: ImageSource | undefined): ImageSource | nu
                     return;
                 }
 
-                // Store in cache before consuming
-                await cache.put(uri, response.clone());
-
                 const blob = await response.blob();
+
+                // Store only the file, because the response keeps the URL it came from, which can hold the token
+                await cache.put(uri, new Response(blob, {headers: {'Content-Type': blob.type}}));
+
                 objectURL = URL.createObjectURL(blob);
                 if (!revoked) {
                     setCachedUri(objectURL);

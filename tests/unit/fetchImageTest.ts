@@ -113,30 +113,26 @@ describe('fetchImage', () => {
             expect(blob).not.toHaveBeenCalled();
         });
 
-        it('sends the token header to an Expensify server', async () => {
+        it('sends the token in the URL to an Expensify server', async () => {
             // Given a receipt image on an Expensify server
             const webFetchImage = loadWebFetchImage();
 
             // When downloading it to edit in the browser
             await webFetchImage(RECEIPT_URL, ENCRYPTED_TOKEN);
 
-            // Then the request carries the token the server needs
-            expect(mockFetch).toHaveBeenCalledWith(RECEIPT_URL, {
-                headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: ENCRYPTED_TOKEN},
-            });
+            // Then the request carries the token the server needs, without a header that makes the browser ask for permission first
+            expect(mockFetch).toHaveBeenCalledWith(`${RECEIPT_URL}?encryptedAuthToken=${ENCRYPTED_TOKEN}`);
         });
 
-        it('sends no token header to a host outside Expensify', async () => {
+        it('sends no token to a host outside Expensify', async () => {
             // Given an image on a host that is not an Expensify server
             const webFetchImage = loadWebFetchImage();
 
             // When downloading it to edit in the browser
             await webFetchImage(ATTACKER_IMAGE_URL, ENCRYPTED_TOKEN);
 
-            // Then the request goes out with no headers, so that host never sees the token
-            expect(mockFetch).toHaveBeenCalledWith(ATTACKER_IMAGE_URL, {
-                headers: undefined,
-            });
+            // Then the request goes out without the token, so that host never sees it
+            expect(mockFetch).toHaveBeenCalledWith(ATTACKER_IMAGE_URL);
         });
     });
 });

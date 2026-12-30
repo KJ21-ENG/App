@@ -4,6 +4,7 @@ import useCachedImageSource, {clearAuthImagesCache} from '@hooks/useCachedImageS
 
 import Log from '@libs/Log';
 
+import CONFIG from '@src/CONFIG';
 import CONST from '@src/CONST';
 
 import type {ImageSource} from 'expo-image';
@@ -108,8 +109,48 @@ describe('useCachedImageSource', () => {
         });
 
         expect(global.fetch).toHaveBeenCalledWith(MOCK_URI, {headers: MOCK_HEADERS});
-        expect(mockCachePut).toHaveBeenCalledWith(MOCK_URI, mockResponse);
+        expect(mockCachePut).toHaveBeenCalledWith(MOCK_URI, expect.any(Response));
         expect(mockCreateObjectURL).toHaveBeenCalledWith(MOCK_BLOB);
+    });
+
+    it('should send the token in the URL and store the image without it', async () => {
+        // Given a receipt that was never downloaded, on an Expensify server
+        const uri = `${CONFIG.EXPENSIFY.EXPENSIFY_URL}receipts/w_receipt.jpg`;
+        const source: ImageSource = {uri, headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: 'token'}};
+
+        // When it is shown
+        const {result} = renderHook(() => useCachedImageSource(source));
+        await waitFor(() => {
+            expect(result.current).toEqual({uri: MOCK_BLOB_URL});
+        });
+
+        // Then one request without a custom header is sent, and neither the key nor the stored copy holds the token
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(global.fetch).toHaveBeenCalledWith(`${uri}?encryptedAuthToken=token`);
+        const [key, storedResponse] = mockCachePut.mock.calls.at(0) as [string, Response];
+        expect(key).toBe(uri);
+        expect(storedResponse.url).toBe('');
+    });
+
+    it('should show the stored image without a request when the token changes', async () => {
+        // Given a stored receipt
+        const uri = `${CONFIG.EXPENSIFY.EXPENSIFY_URL}receipts/w_receipt.jpg`;
+        mockCacheMatch.mockImplementation((key: string) => Promise.resolve(key === uri ? {blob: jest.fn().mockResolvedValue(MOCK_BLOB)} : undefined));
+        const getSource = (token: string): ImageSource => ({uri, headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: token}});
+        const {result, rerender} = renderHook(({source}: {source: ImageSource}) => useCachedImageSource(source), {initialProps: {source: getSource('old')}});
+        await waitFor(() => {
+            expect(result.current).toEqual({uri: MOCK_BLOB_URL});
+        });
+
+        // When the session gets a new token
+        rerender({source: getSource('new')});
+        await waitFor(() => {
+            expect(mockCacheMatch).toHaveBeenCalledTimes(2);
+            expect(result.current).toEqual({uri: MOCK_BLOB_URL});
+        });
+
+        // Then the image comes from the store again
+        expect(global.fetch).not.toHaveBeenCalled();
     });
 
     it('should fall back to original source when fetch fails', async () => {
