@@ -1,6 +1,7 @@
 import {Document, PDF_DOCUMENT_OPTIONS, Thumbnail} from '@components/PDFThumbnail';
 import type {SharedReceiptDocument} from '@components/PDFView/sharedReceiptPDF';
 import {shareReceiptPDF} from '@components/PDFView/sharedReceiptPDF';
+import useStoredPDFSource from '@components/PDFView/useStoredPDFSource';
 
 import useOnyx from '@hooks/useOnyx';
 import useThemeStyles from '@hooks/useThemeStyles';
@@ -139,6 +140,7 @@ function ReceiptPDFOverlay({sourceURL, isAuthTokenRequired = true, onLoadFailure
     }, []);
 
     const fileURL = isAuthTokenRequired ? addEncryptedAuthTokenToURL(sourceURL, session?.encryptedAuthToken ?? '') : sourceURL;
+    const storedFileURL = useStoredPDFSource(fileURL);
 
     // Track which URL failed so hasFailed resets automatically when fileURL changes (e.g. after auth token refresh),
     // mirroring the pattern in ThumbnailImage. No useEffect needed — the comparison runs synchronously during render.
@@ -196,9 +198,9 @@ function ReceiptPDFOverlay({sourceURL, isAuthTokenRequired = true, onLoadFailure
             >
                 {/* Only the visible page is drawn. PDFPreviewer measures every page before showing any, which takes
                     tens of seconds on long PDFs and isn't needed when one page is shown at a time. */}
-                {oversampleWidth > 0 && (
+                {oversampleWidth > 0 && !!storedFileURL && (
                     <Document
-                        file={fileURL}
+                        file={storedFileURL}
                         options={PDF_DOCUMENT_OPTIONS}
                         loading={null}
                         error={null}
