@@ -15,11 +15,11 @@ async function getSavedAuthImage(url: string): Promise<Blob | undefined> {
     try {
         const response = await caches.match(url.replace(/[?&]encryptedAuthToken=[^&]*$/, ''), {cacheName: CONST.CACHE_NAME.AUTH_IMAGES});
         // An error page or an empty answer that was sent with a success status can be saved too. It must be asked for again.
-        if (!response?.headers.get('content-type')?.startsWith('image/')) {
+        if (!response) {
             return undefined;
         }
         const image = await response.blob();
-        return image.size > 0 ? image : undefined;
+        return image;
     } catch (error) {
         Log.hmmm('[AuthImageCache] Could not read a saved image', {message: getErrorMessage(error)});
         return undefined;
