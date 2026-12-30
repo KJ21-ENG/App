@@ -58,7 +58,7 @@ const fetchFileDownload: FileDownload = (
 
     const getFile = async () => {
         // An image that the app already showed is saved in the browser, so it doesn't have to come from the server again
-        const savedImage = requestType === 'get' && !formData ? await getSavedAuthImage(url) : undefined;
+        const savedImage = undefined;
         if (savedImage) {
             return savedImage;
         }
