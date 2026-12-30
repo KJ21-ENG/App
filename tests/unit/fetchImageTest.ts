@@ -97,14 +97,15 @@ describe('fetchImage', () => {
         });
 
         beforeEach(() => {
-            mockFetch.mockClear();
+            mockFetch.mockReset();
+            mockFetch.mockResolvedValue(createMock<Response>({ok: true, blob: () => Promise.resolve(new Blob())}));
         });
 
         it('rejects an unauthorized response before creating a receipt blob', async () => {
             // Given a failed HTTP response that still has a body
             const webFetchImage = loadWebFetchImage();
             const blob = jest.fn(() => Promise.resolve(new Blob()));
-            mockFetch.mockResolvedValueOnce(createMock<Response>({ok: false, status: CONST.HTTP_STATUS.UNAUTHORIZED, blob}));
+            mockFetch.mockResolvedValue(createMock<Response>({ok: false, status: CONST.HTTP_STATUS.UNAUTHORIZED, blob}));
 
             // When the token is rejected, the caller can retry with a new one
             await expect(webFetchImage(RECEIPT_URL, ENCRYPTED_TOKEN)).rejects.toThrow('401');
@@ -113,15 +114,16 @@ describe('fetchImage', () => {
             expect(blob).not.toHaveBeenCalled();
         });
 
-        it('sends the token in the URL to an Expensify server', async () => {
+        it('sends the token in the request body to an Expensify server', async () => {
             // Given a receipt image on an Expensify server
             const webFetchImage = loadWebFetchImage();
 
             // When downloading it to edit in the browser
             await webFetchImage(RECEIPT_URL, ENCRYPTED_TOKEN);
 
-            // Then the request carries the token the server needs, without a header that makes the browser ask for permission first
-            expect(mockFetch).toHaveBeenCalledWith(`${RECEIPT_URL}?encryptedAuthToken=${ENCRYPTED_TOKEN}`);
+            // Then one request carries the token the server needs, without a header that makes the browser ask for permission first
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            expect(mockFetch).toHaveBeenCalledWith(RECEIPT_URL, {method: CONST.NETWORK.METHOD.POST, body: new URLSearchParams({encryptedAuthToken: ENCRYPTED_TOKEN})});
         });
 
         it('sends no token to a host outside Expensify', async () => {

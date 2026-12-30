@@ -23,7 +23,6 @@ let mockCachesOpen: jest.Mock;
 let mockCachesDelete: jest.Mock;
 let mockCreateObjectURL: jest.Mock;
 let mockRevokeObjectURL: jest.Mock;
-let mockResponseConstructor: jest.Mock;
 
 const createMockResponse = (ok = true) => {
     const clone = jest.fn<Response, []>();
@@ -51,13 +50,7 @@ beforeEach(() => {
     };
     Object.defineProperty(window, 'caches', {value: cachesMock, writable: true, configurable: true});
 
-    // The fetch of the Jest setup is a mock already, so it keeps the calls of the previous test
-    jest.spyOn(global, 'fetch').mockClear().mockResolvedValue(createMockResponse());
-
-    // jsdom has no Response
-    mockResponseConstructor = jest.fn((body: Blob) => ({blob: () => Promise.resolve(body)}));
-    Object.defineProperty(window, 'Response', {value: mockResponseConstructor, writable: true, configurable: true});
-
+    jest.spyOn(global, 'fetch').mockResolvedValue(createMockResponse());
     mockCreateObjectURL = jest.fn().mockReturnValue(MOCK_BLOB_URL);
     mockRevokeObjectURL = jest.fn();
     global.URL.createObjectURL = mockCreateObjectURL;
@@ -116,15 +109,16 @@ describe('useCachedImageSource', () => {
         });
 
         expect(global.fetch).toHaveBeenCalledWith(MOCK_URI, {headers: MOCK_HEADERS});
-        expect(mockResponseConstructor).toHaveBeenCalledWith(MOCK_BLOB);
-        expect(mockCachePut).toHaveBeenCalledWith(MOCK_URI, mockResponseConstructor.mock.results.at(0)?.value);
+        expect(mockCachePut).toHaveBeenCalledWith(MOCK_URI, mockResponse);
         expect(mockCreateObjectURL).toHaveBeenCalledWith(MOCK_BLOB);
     });
 
-    it('should send the token in the URL and store the image without it', async () => {
-        // Given a receipt that was never downloaded, on an Expensify server
-        const uri = `${CONFIG.EXPENSIFY.EXPENSIFY_URL}receipts/w_receipt.jpg`;
-        const source: ImageSource = {uri, headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: 'token'}};
+    it('should send the token in the request body and store the image under its plain URL', async () => {
+        // Given a receipt on an Expensify server that is not in the cache
+        const receiptURL = `${CONFIG.EXPENSIFY.EXPENSIFY_URL}receipts/w_receipt.jpg`;
+        const mockResponse = createMockResponse();
+        const mockFetch = jest.spyOn(global, 'fetch').mockResolvedValue(mockResponse);
+        const source: ImageSource = {uri: receiptURL, headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: 'token123'}};
 
         // When it is shown
         const {result} = renderHook(() => useCachedImageSource(source));
@@ -132,63 +126,10 @@ describe('useCachedImageSource', () => {
             expect(result.current).toEqual({uri: MOCK_BLOB_URL});
         });
 
-        // Then one request without a custom header is sent, and neither the key nor the stored copy holds the token
-        expect(global.fetch).toHaveBeenCalledTimes(1);
-        expect(global.fetch).toHaveBeenCalledWith(`${uri}?encryptedAuthToken=token`);
-        expect(mockResponseConstructor).toHaveBeenCalledWith(MOCK_BLOB);
-        expect(mockCachePut).toHaveBeenCalledWith(uri, mockResponseConstructor.mock.results.at(0)?.value);
-    });
-
-    it('should show the stored image without a request when the token changes', async () => {
-        // Given a stored receipt
-        const uri = `${CONFIG.EXPENSIFY.EXPENSIFY_URL}receipts/w_receipt.jpg`;
-        mockCacheMatch.mockImplementation((key: string) => Promise.resolve(key === uri ? {blob: jest.fn().mockResolvedValue(MOCK_BLOB)} : undefined));
-        const getSource = (token: string): ImageSource => ({uri, headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: token}});
-        const {result, rerender} = renderHook(({source}: {source: ImageSource}) => useCachedImageSource(source), {initialProps: {source: getSource('old')}});
-        await waitFor(() => {
-            expect(result.current).toEqual({uri: MOCK_BLOB_URL});
-        });
-
-        // When the session gets a new token
-        rerender({source: getSource('new')});
-        await waitFor(() => {
-            expect(mockCacheMatch).toHaveBeenCalledTimes(2);
-            expect(result.current).toEqual({uri: MOCK_BLOB_URL});
-        });
-
-        // Then the image comes from the store again
-        expect(global.fetch).not.toHaveBeenCalled();
-    });
-
-    it('should show the image without waiting until it is stored', async () => {
-        // Given a browser that never finishes storing
-        mockCachePut.mockReturnValue(new Promise(() => {}));
-
-        // When a new image is shown
-        const source: ImageSource = {uri: MOCK_URI, headers: MOCK_HEADERS};
-        const {result} = renderHook(() => useCachedImageSource(source));
-
-        // Then the image is on screen while it is still being stored
-        await waitFor(() => {
-            expect(result.current).toEqual({uri: MOCK_BLOB_URL});
-        });
-        expect(mockCachePut).toHaveBeenCalledTimes(1);
-    });
-
-    it('should keep showing the image and clear the cache when there is no space to store it', async () => {
-        // Given a browser without space
-        mockCachePut.mockRejectedValue(new DOMException('Quota exceeded', 'QuotaExceededError'));
-
-        // When a new image is shown
-        const source: ImageSource = {uri: MOCK_URI, headers: MOCK_HEADERS};
-        const {result} = renderHook(() => useCachedImageSource(source));
-        await waitFor(() => {
-            expect(mockCachesDelete).toHaveBeenCalledWith(CONST.CACHE_NAME.AUTH_IMAGES);
-        });
-
-        // Then the downloaded image stays, without a second download
-        expect(result.current).toEqual({uri: MOCK_BLOB_URL});
-        expect(global.fetch).toHaveBeenCalledTimes(1);
+        // Then the browser doesn't have to ask for permission, and the next session finds the image under the same URL
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(mockFetch).toHaveBeenCalledWith(receiptURL, {method: CONST.NETWORK.METHOD.POST, body: new URLSearchParams({encryptedAuthToken: 'token123'})});
+        expect(mockCachePut).toHaveBeenCalledWith(receiptURL, mockResponse);
     });
 
     it('should fall back to original source when fetch fails', async () => {

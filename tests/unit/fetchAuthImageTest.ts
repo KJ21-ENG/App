@@ -1,61 +1,65 @@
-import {isSharedProductHost} from '@libs/ExperienceCookie';
 import fetchAuthImage from '@libs/fetchAuthImage';
 
 import CONFIG from '@src/CONFIG';
 import CONST from '@src/CONST';
 
-import {getGlobalFetchMock} from '../utils/TestHelper';
-
-jest.mock('@libs/ExperienceCookie');
-
-const mockIsSharedProductHost = jest.mocked(isSharedProductHost);
+import createMock from '../utils/createMock';
 
 const ENCRYPTED_TOKEN = 'a+b/c=';
-const ENCODED_TOKEN = 'a%2Bb%2Fc%3D';
 const RECEIPT_URL = `${CONFIG.EXPENSIFY.EXPENSIFY_URL}receipts/w_receipt.jpg`;
+const TOKEN_HEADERS = {headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: ENCRYPTED_TOKEN}};
 
 describe('fetchAuthImage', () => {
     const originalFetch = global.fetch;
-    const mockFetch = getGlobalFetchMock();
+    const mockFetch = jest.fn<Promise<Response>, [string, RequestInit?]>();
+    const receiptResponse = createMock<Response>({ok: true});
 
     beforeEach(() => {
-        mockFetch.mockClear();
-        mockIsSharedProductHost.mockReturnValue(false);
-        global.fetch = mockFetch;
+        mockFetch.mockReset();
+        mockFetch.mockResolvedValue(receiptResponse);
+        global.fetch = createMock<typeof fetch>(mockFetch);
     });
 
     afterAll(() => {
         global.fetch = originalFetch;
     });
 
-    it('sends the token in the URL to an Expensify server on another host', async () => {
+    it('sends the token in the request body to an Expensify server on another host', async () => {
         // Given a receipt on an Expensify server that is not the host of the app
         // When it is downloaded
-        await fetchAuthImage(RECEIPT_URL, ENCRYPTED_TOKEN);
+        const response = await fetchAuthImage(RECEIPT_URL, ENCRYPTED_TOKEN);
 
-        // Then the request has no custom header, which would make the browser ask the server for permission first
+        // Then one request brings it. It has no custom header, which would make the browser ask the server for permission first,
+        // and its URL doesn't hold the token
+        expect(response).toBe(receiptResponse);
         expect(mockFetch).toHaveBeenCalledTimes(1);
-        expect(mockFetch).toHaveBeenCalledWith(`${RECEIPT_URL}?encryptedAuthToken=${ENCODED_TOKEN}`);
+        expect(mockFetch).toHaveBeenCalledWith(RECEIPT_URL, {method: CONST.NETWORK.METHOD.POST, body: new URLSearchParams({encryptedAuthToken: ENCRYPTED_TOKEN})});
     });
 
-    it('adds the token to a URL that already has parameters', async () => {
-        // Given a URL with a query string
+    it.each(['/receipts/w_receipt.jpg', '/chat-attachments/1/w_photo.jpg.1024.jpg'])('sends the token in a header on the host of the app: %s', async (url) => {
+        // Given an image on the host of the app, where the browser never asks for permission
         // When it is downloaded
-        await fetchAuthImage(`${RECEIPT_URL}?size=320`, ENCRYPTED_TOKEN);
+        await fetchAuthImage(url, ENCRYPTED_TOKEN);
 
-        // Then the token joins that query string
-        expect(mockFetch).toHaveBeenCalledWith(`${RECEIPT_URL}?size=320&encryptedAuthToken=${ENCODED_TOKEN}`);
+        // Then it is a GET request, which the service worker can save
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(mockFetch).toHaveBeenCalledWith(url, TOKEN_HEADERS);
     });
 
-    it('keeps the token in the header on the host that serves both products', async () => {
-        // Given a receipt on the host of the app, where the browser never asks for permission
-        mockIsSharedProductHost.mockReturnValue(true);
+    it.each([
+        ['is refused', () => Promise.resolve(createMock<Response>({ok: false, status: CONST.HTTP_STATUS.UNAUTHORIZED}))],
+        ['fails', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ])('sends the token in a header when the request with the body %s', async (_, getFirstResponse) => {
+        // Given a server that doesn't answer the first request with the image
+        mockFetch.mockImplementationOnce(getFirstResponse);
 
-        // When it is downloaded
-        await fetchAuthImage(RECEIPT_URL, ENCRYPTED_TOKEN);
+        // When the image is downloaded
+        const response = await fetchAuthImage(RECEIPT_URL, ENCRYPTED_TOKEN);
 
-        // Then the service worker sees a URL without the token
-        expect(mockFetch).toHaveBeenCalledWith(RECEIPT_URL, {headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: ENCRYPTED_TOKEN}});
+        // Then the request with the header brings it
+        expect(response).toBe(receiptResponse);
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+        expect(mockFetch).toHaveBeenLastCalledWith(RECEIPT_URL, TOKEN_HEADERS);
     });
 
     it('sends no token to a host outside Expensify', async () => {
@@ -66,15 +70,7 @@ describe('fetchAuthImage', () => {
         await fetchAuthImage(url, ENCRYPTED_TOKEN);
 
         // Then that host never sees the token
+        expect(mockFetch).toHaveBeenCalledTimes(1);
         expect(mockFetch).toHaveBeenCalledWith(url);
-    });
-
-    it('sends the header for a relative URL', async () => {
-        // Given a receipt that the web proxy serves
-        // When it is downloaded
-        await fetchAuthImage('/receipts/w_receipt.jpg', ENCRYPTED_TOKEN);
-
-        // Then the token is in the header
-        expect(mockFetch).toHaveBeenCalledWith('/receipts/w_receipt.jpg', {headers: {[CONST.CHAT_ATTACHMENT_TOKEN_KEY]: ENCRYPTED_TOKEN}});
     });
 });
