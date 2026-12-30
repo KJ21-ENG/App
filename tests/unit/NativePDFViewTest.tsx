@@ -1,6 +1,7 @@
 import {fireEvent, render, screen} from '@testing-library/react-native';
 
 import type {KeyboardAvoidingViewProps} from '@components/KeyboardAvoidingView/types';
+import getPDFCacheFileName from '@components/PDFView/getPDFCacheFileName';
 import PDFView from '@components/PDFView/index.native';
 
 import {openTravelDotLink} from '@libs/openTravelDotLink';
@@ -186,5 +187,103 @@ describe('native PDF authorization', () => {
 
         // Then the request has no header, so the token only goes to the API
         expect(screen.getByTestId('pdf')).toHaveProp('source', expect.objectContaining({headers: undefined}));
+    });
+});
+
+describe('native PDF storage', () => {
+    const RECEIPT_URL = 'https://www.expensify.com/receipts/w_1.pdf';
+    const {fs: mockFs} = jest.requireMock<{default: {fs: {dirs: {CacheDir: string}; unlink: jest.Mock}}}>('react-native-blob-util').default;
+    const getStoredPath = (sourceURL: string) => `${mockFs.dirs.CacheDir}/${getPDFCacheFileName(sourceURL)}`;
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+    });
+
+    it.each([
+        ['a receipt', (token: string) => `${RECEIPT_URL}?encryptedAuthToken=${token}`, undefined],
+        [
+            'the rules document',
+            (token: string) => getRulesDocumentSourceURL('https://s3.amazonaws.com/policy-documents/rules.pdf', '1', token),
+            {Authorization: `Bearer ${MOCK_JWT_AUTH_TOKEN}`},
+        ],
+    ])('names the stored copy of %s without the session token', (_case, getSourceURL, headers) => {
+        // Given a PDF that is open when the session changes
+        const {rerender} = render(
+            <PDFView
+                sourceURL={getSourceURL('old')}
+                onLoadComplete={jest.fn()}
+            />,
+        );
+        const cacheFileName = getPDFCacheFileName(getSourceURL('old'));
+        expect(screen.getByTestId('pdf')).toHaveProp('source', expect.objectContaining({uri: getSourceURL('old'), cacheFileName, headers}));
+
+        // When its address gets the new token
+        rerender(
+            <PDFView
+                sourceURL={getSourceURL('new')}
+                onLoadComplete={jest.fn()}
+            />,
+        );
+
+        // Then a download would use the new token and the same headers, but the stored copy keeps its name
+        expect(screen.getByTestId('pdf')).toHaveProp('source', expect.objectContaining({uri: getSourceURL('new'), cacheFileName, headers}));
+    });
+
+    it('removes a stored file that is not a PDF', () => {
+        // Given a PDF for which the server answered with an error page, which react-native-pdf stored
+        const sourceURL = `${RECEIPT_URL}?encryptedAuthToken=expired`;
+        const onLoadError = jest.fn();
+        render(
+            <PDFView
+                sourceURL={sourceURL}
+                onLoadComplete={jest.fn()}
+                onLoadError={onLoadError}
+            />,
+        );
+
+        // When the viewer can't open it
+        fireEvent(screen.getByTestId('pdf'), 'error', new Error(`Load pdf failed. path=${getStoredPath(sourceURL)}`));
+
+        // Then the file is removed, so the next session downloads the PDF instead of finding the error page again
+        expect(mockFs.unlink).toHaveBeenCalledTimes(1);
+        expect(mockFs.unlink).toHaveBeenCalledWith(getStoredPath(sourceURL));
+        expect(onLoadError).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the stored file of a protected PDF', () => {
+        // Given a stored PDF that needs a password
+        const onLoadError = jest.fn();
+        render(
+            <PDFView
+                sourceURL={`${RECEIPT_URL}?encryptedAuthToken=token`}
+                onLoadComplete={jest.fn()}
+                onLoadError={onLoadError}
+            />,
+        );
+
+        // When the viewer asks for the password
+        fireEvent(screen.getByTestId('pdf'), 'error', new Error('Password required or incorrect password.'));
+
+        // Then the file stays, because it opens as soon as the password is entered
+        expect(mockFs.unlink).not.toHaveBeenCalled();
+        expect(onLoadError).not.toHaveBeenCalled();
+    });
+
+    it('never removes a PDF that the user picked', () => {
+        // Given a PDF that is still a local file, because it was not sent yet
+        const localURL = 'file:///documents/invoice.pdf';
+        render(
+            <PDFView
+                sourceURL={localURL}
+                onLoadComplete={jest.fn()}
+            />,
+        );
+
+        // When the viewer can't open it
+        fireEvent(screen.getByTestId('pdf'), 'error', new Error('Load pdf failed. path=/documents/invoice.pdf'));
+
+        // Then only the name in the cache folder is cleared, where no copy of a local file exists
+        expect(mockFs.unlink).toHaveBeenCalledTimes(1);
+        expect(mockFs.unlink).toHaveBeenCalledWith(getStoredPath(localURL));
     });
 });
