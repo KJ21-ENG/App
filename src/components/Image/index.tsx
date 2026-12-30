@@ -161,7 +161,8 @@ function Image({
      */
     const shouldOpacityBeZero = isObjectPositionTop && !aspectRatio;
 
-    if (source === undefined && !!forwardedProps?.waitForSession) {
+    // Looking for a cached copy is quick, so a spinner would only flash before the image
+    if (source === undefined && (isChecking || !!forwardedProps?.waitForSession)) {
         return undefined;
     }
     if (source === undefined) {

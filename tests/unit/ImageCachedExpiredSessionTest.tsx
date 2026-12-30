@@ -1,4 +1,4 @@
-import {act, render, waitFor} from '@testing-library/react-native';
+import {act, render, screen, waitFor} from '@testing-library/react-native';
 
 import ComposeProviders from '@components/ComposeProviders';
 import Image from '@components/Image';
@@ -16,6 +16,7 @@ import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 
 import type {ImageProps as ExpoImageProps} from 'expo-image';
+import type ReactNative from 'react-native';
 
 import React from 'react';
 import Onyx from 'react-native-onyx';
@@ -28,6 +29,12 @@ jest.mock('expo-image', () => ({
         return mockExpoImage;
     },
 }));
+
+jest.mock('@components/LoadingIndicator', () => {
+    const MockReact = jest.requireActual<typeof React>('react');
+    const {View} = jest.requireActual<typeof ReactNative>('react-native');
+    return {__esModule: true, default: () => MockReact.createElement(View, {testID: 'loading-indicator'})};
+});
 
 jest.mock('@libs/actions/Session/AttachmentImageReauthenticator', () => ({__esModule: true, default: jest.fn()}));
 
@@ -45,7 +52,7 @@ function ThemeProviderWithLight({children}: {children: React.ReactNode}) {
     return <ThemeProvider theme="light">{children}</ThemeProvider>;
 }
 
-function renderReceipt(waitForSession: () => void) {
+function renderReceipt(waitForSession?: () => void) {
     return render(
         <ComposeProviders components={[ThemeProviderWithLight, ThemeStylesProvider, OnyxListItemProvider, LocaleContextProvider]}>
             {/* eslint-disable-next-line react-native-a11y/has-valid-accessibility-ignores-invert-colors -- The custom Image wrapper does not support this prop. */}
@@ -124,6 +131,30 @@ describe('Image with an expired session', () => {
         await waitFor(() => expect(waitForSession).toHaveBeenCalled());
         expect(mockExpoImage).not.toHaveBeenCalled();
         expect(activateReauthenticator).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows a spinner only once it knows that the receipt is not cached', async () => {
+        // Given an expired session and a lookup of the cached copy that is still running
+        let finishLookup: (response: undefined) => void = () => {};
+        mockCacheMatch.mockReturnValue(
+            new Promise<undefined>((resolve) => {
+                finishLookup = resolve;
+            }),
+        );
+
+        // When a receipt is shown that leaves the spinner to the image
+        renderReceipt();
+        await waitFor(() => expect(mockCacheMatch).toHaveBeenCalled());
+
+        // Then the lookup shows no spinner, because it would only flash before a cached copy
+        expect(screen.queryByTestId('loading-indicator')).toBeNull();
+
+        // And when there is no copy, the spinner shows until the new session arrives
+        await act(async () => {
+            finishLookup(undefined);
+            await Promise.resolve();
+        });
+        expect(await screen.findByTestId('loading-indicator')).toBeTruthy();
     });
 
     it('keeps the cached receipt when the new session arrives', async () => {
