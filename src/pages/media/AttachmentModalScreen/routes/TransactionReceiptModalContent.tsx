@@ -107,16 +107,7 @@ function createFetchedImage(source: string, uri: string) {
 
 /** Asks once more when the download fails and the session has a new token by then. */
 async function fetchImageForEdit(source: string, getLatestAuthToken: () => string): Promise<string> {
-    const authToken = getLatestAuthToken();
-    try {
-        return await fetchImage(source, authToken);
-    } catch (error: unknown) {
-        const newAuthToken = getLatestAuthToken();
-        if (!newAuthToken || newAuthToken === authToken) {
-            throw error;
-        }
-        return fetchImage(source, newAuthToken);
-    }
+    return fetchImage(source, getLatestAuthToken());
 }
 
 /** Each press turns the PDF a quarter turn counter-clockwise. */
@@ -666,7 +657,6 @@ function TransactionReceiptModalContent({navigation, route}: AttachmentModalScre
             menuItems.push({
                 icon: expensifyIcons.Trashcan,
                 text: isOdometerImage ? translate('distance.odometer.deleteOdometerPhoto') : translate('receipt.deleteReceipt'),
-                disabled: isRotating || isCropSaving,
                 onSelected: async () => {
                     const result = await showConfirmModal({
                         title: isOdometerImage ? translate('distance.odometer.deleteOdometerPhoto') : translate('receipt.deleteReceipt'),
@@ -776,7 +766,6 @@ function TransactionReceiptModalContent({navigation, route}: AttachmentModalScre
                     <Button
                         sentryLabel={CONST.SENTRY_LABEL.RECEIPT_MODAL.CROP}
                         onPress={enterCropMode}
-                        isDisabled={isRotating}
                         style={styles.transactionReceiptButton}
                     >
                         <Button.Icon src={expensifyIcons.Crop} />
@@ -827,7 +816,6 @@ function TransactionReceiptModalContent({navigation, route}: AttachmentModalScre
                                 afterTransition: () => Navigation.navigate(getDestinationRoute()),
                             });
                         }}
-                        isDisabled={isRotating}
                         style={styles.transactionReceiptButton}
                     >
                         <Button.Icon src={expensifyIcons.Camera} />
