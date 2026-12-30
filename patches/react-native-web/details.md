@@ -116,3 +116,15 @@
 - Upstream PR/issue: 🛑, the double press comes from the App pressing links on keydown, which react-native-web doesn't do itself
 - E/App issue: https://github.com/Expensify/App/issues/110666
 - PR introducing patch: https://github.com/Expensify/App/pull/110944
+
+### [react-native-web+0.22.0+010+image-get-size-without-decode.patch](react-native-web+0.22.0+010+image-get-size-without-decode.patch)
+
+- Reason:
+  
+    ```
+    0.22.0 makes `Image.getSize` wait for `image.decode()`, which unpacks the whole picture, before it returns the size. 0.21.4 returned it as soon as the file was loaded. The App checks picked and dropped photos one after another with `getSize`, so choosing 10 phone photos took more than a second longer. The wait doesn't catch broken files either, because a failed decode counts as success. The patch returns the size when the file has loaded, like 0.21.4. `load` still waits for the decode.
+    ```
+  
+- Upstream PR/issue: to be opened
+- E/App issue: to be opened
+- PR introducing patch: to be opened
