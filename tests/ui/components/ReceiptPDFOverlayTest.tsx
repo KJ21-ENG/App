@@ -1,13 +1,20 @@
 import {act, render, renderHook, screen, waitFor} from '@testing-library/react-native';
 
 import {useSharedReceiptPDFSource} from '@components/PDFView/sharedReceiptPDF.web';
+import useStoredPDFSource from '@components/PDFView/useStoredPDFSource.web';
 import type ReceiptPDFOverlayProps from '@components/ReportActionItem/ReceiptPDFOverlay/types';
 
+import CONFIG from '@src/CONFIG';
 import CONST from '@src/CONST';
+import ONYXKEYS from '@src/ONYXKEYS';
 
 import type {ComponentType, ReactNode} from 'react';
 
 import React from 'react';
+import Onyx from 'react-native-onyx';
+
+import createMock from '../../utils/createMock';
+import waitForBatchedUpdates from '../../utils/waitForBatchedUpdates';
 
 type MockThumbnailProps = {
     pageNumber: number;
@@ -17,6 +24,7 @@ type MockThumbnailProps = {
 };
 
 const mockRenderedThumbnails: MockThumbnailProps[] = [];
+const mockDocumentFiles = new Set<string>();
 const mockLoadedDocument = {
     getData: jest.fn(async () => new Uint8Array([1, 2, 3])),
     numPages: 2,
@@ -30,7 +38,18 @@ jest.mock('@components/PDFThumbnail', () => {
     const {Text: MockText} = jest.requireActual<{
         Text: ComponentType<{children: ReactNode}>;
     }>('react-native');
-    function MockDocument({children, onLoadSuccess, onPassword}: {children: ReactNode; onLoadSuccess?: (document: typeof mockLoadedDocument) => void; onPassword?: () => void}) {
+    function MockDocument({
+        file,
+        children,
+        onLoadSuccess,
+        onPassword,
+    }: {
+        file: string;
+        children: ReactNode;
+        onLoadSuccess?: (document: typeof mockLoadedDocument) => void;
+        onPassword?: () => void;
+    }) {
+        mockDocumentFiles.add(file);
         useEffect(() => {
             if (mockIsPasswordProtected) {
                 onPassword?.();
@@ -87,7 +106,7 @@ class MockResizeObserver {
     disconnect() {}
 }
 
-function renderOverlay(props: Omit<ReceiptPDFOverlayProps, 'sourceURL'>) {
+function renderOverlay(props: Partial<ReceiptPDFOverlayProps>) {
     // createNodeMock gives the container's ref a node to observe, as the DOM would
     return render(
         <ReceiptPDFOverlay
@@ -109,6 +128,7 @@ describe('ReceiptPDFOverlay', () => {
 
     beforeEach(() => {
         mockRenderedThumbnails.length = 0;
+        mockDocumentFiles.clear();
         mockIsPasswordProtected = false;
         mockLoadedDocument.numPages = 2;
         mockPageSize.originalWidth = 300;
@@ -336,5 +356,109 @@ describe('ReceiptPDFOverlay', () => {
                 Reflect.deleteProperty(URL, name);
             }
         }
+    });
+
+    describe('with a protected receipt', () => {
+        const PROTECTED_URL = `${CONFIG.EXPENSIFY.EXPENSIFY_URL}receipts/w_receipt.pdf`;
+        const originalDescriptors = [
+            [global, 'Response', Object.getOwnPropertyDescriptor(global, 'Response')],
+            [window, 'caches', Object.getOwnPropertyDescriptor(window, 'caches')],
+            [URL, 'createObjectURL', Object.getOwnPropertyDescriptor(URL, 'createObjectURL')],
+            [URL, 'revokeObjectURL', Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')],
+        ] as const;
+        let fetchPDF: jest.SpyInstance<ReturnType<typeof fetch>, Parameters<typeof fetch>>;
+
+        // The full-screen viewer looks for the overlay's bytes first and for a stored file second
+        const openViewer = (token: string) => renderHook(() => useStoredPDFSource(useSharedReceiptPDFSource(`${PROTECTED_URL}?encryptedAuthToken=${token}`, true)));
+
+        beforeAll(() => Onyx.init({keys: ONYXKEYS}));
+
+        beforeEach(async () => {
+            const file = createMock<Blob>({slice: () => createMock<Blob>({text: () => Promise.resolve('%PDF-1.7')})});
+            const storedFiles = new Map<string, unknown>();
+            const cache = {
+                match: (key: string) => Promise.resolve(storedFiles.get(key)),
+                put: (key: string, response: unknown) => {
+                    storedFiles.set(key, response);
+                    return Promise.resolve();
+                },
+            };
+            let fileCount = 0;
+            Object.defineProperty(global, 'Response', {value: jest.fn(() => ({blob: () => Promise.resolve(file)})), configurable: true, writable: true});
+            Object.defineProperty(window, 'caches', {value: {open: () => Promise.resolve(cache)}, configurable: true, writable: true});
+            Object.defineProperty(URL, 'createObjectURL', {
+                value: jest.fn(() => {
+                    fileCount++;
+                    return `blob:receipt-${fileCount}`;
+                }),
+                configurable: true,
+                writable: true,
+            });
+            Object.defineProperty(URL, 'revokeObjectURL', {value: jest.fn(), configurable: true, writable: true});
+            fetchPDF = jest.spyOn(global, 'fetch').mockImplementation(() => Promise.resolve(createMock<Response>({ok: true, blob: () => Promise.resolve(file)})));
+            await Onyx.set(ONYXKEYS.SESSION, {encryptedAuthToken: 'first'});
+            await waitForBatchedUpdates();
+        });
+
+        afterEach(async () => {
+            fetchPDF.mockRestore();
+            for (const [target, name, descriptor] of originalDescriptors) {
+                if (descriptor) {
+                    Object.defineProperty(target, name, descriptor);
+                } else {
+                    Reflect.deleteProperty(target, name);
+                }
+            }
+            await Onyx.clear();
+        });
+
+        it('shares one download with the full-screen viewer, and needs none on the next visit', async () => {
+            // Given a receipt opened for the first time in the expense panel
+            const firstVisit = renderOverlay({sourceURL: PROTECTED_URL, isAuthTokenRequired: true});
+            await waitFor(() => expect(screen.getByText('page-1')).toBeTruthy());
+            expect([...mockDocumentFiles]).toEqual(['blob:receipt-1']);
+
+            // When the full-screen viewer opens the same receipt
+            const viewer = openViewer('first');
+            await waitFor(() => expect(viewer.result.current).toBe('blob:receipt-2'));
+
+            // Then both used the same download
+            expect(fetchPDF).toHaveBeenCalledTimes(1);
+            expect(fetchPDF.mock.calls.at(0)?.[0]).toBe(`${PROTECTED_URL}?encryptedAuthToken=first`);
+
+            // When the expense is closed and opened again
+            viewer.unmount();
+            firstVisit.unmount();
+            renderOverlay({sourceURL: PROTECTED_URL, isAuthTokenRequired: true});
+
+            // Then the receipt is drawn from the cache
+            await waitFor(() => expect(screen.getByText('page-1')).toBeTruthy());
+            expect(fetchPDF).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps the drawn page when the session is renewed, and lends it under the new URL', async () => {
+            // Given a single-page landscape receipt on screen, centered in its frame
+            mockLoadedDocument.numPages = 1;
+            mockPageSize.originalWidth = 900;
+            mockPageSize.originalHeight = 300;
+            renderOverlay({sourceURL: PROTECTED_URL, isAuthTokenRequired: true});
+            await waitFor(() => expect(screen.getByText('page-1')).toBeTruthy());
+            const pageTop = getPageTop();
+
+            // When the session gets a new token
+            await act(async () => {
+                await Onyx.merge(ONYXKEYS.SESSION, {encryptedAuthToken: 'second'});
+                await waitForBatchedUpdates();
+            });
+
+            // Then the same file stays on screen, still centered
+            expect([...mockDocumentFiles]).toEqual(['blob:receipt-1']);
+            expect(getPageTop()).toBe(pageTop);
+
+            // And the full-screen viewer, which now asks for the new URL, still gets the overlay's bytes
+            const viewer = openViewer('second');
+            await waitFor(() => expect(viewer.result.current).toBe('blob:receipt-2'));
+            expect(fetchPDF).toHaveBeenCalledTimes(1);
+        });
     });
 });

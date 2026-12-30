@@ -12,6 +12,10 @@ import {useEffect, useState} from 'react';
 
 const TOKEN_PARAMETER = 'encryptedAuthToken';
 
+// PDF viewers accept a file whose header is anywhere in the first kilobyte
+const PDF_HEADER = '%PDF-';
+const PDF_HEADER_SEARCH_LENGTH = 1024;
+
 /**
  * Returns the URL a protected PDF is stored under, or undefined for any other file, such as a local one. The token
  * changes with the session and must not be saved, so it is left out.
@@ -39,6 +43,11 @@ async function findStoredPDF(key: string) {
 /** Saves a downloaded PDF. When that fails, it is downloaded again the next time it is opened. */
 async function storePDF(key: string, pdf: Blob) {
     try {
+        // An error page sent with a success status would otherwise stay in place of the PDF until sign-out
+        const start = await pdf.slice(0, PDF_HEADER_SEARCH_LENGTH).text();
+        if (!start.includes(PDF_HEADER)) {
+            return;
+        }
         const cache = await caches.open(CONST.CACHE_NAME.AUTH_IMAGES);
         // Only the file is stored, because a response also keeps the URL it came from, which holds the token
         await cache.put(key, new Response(pdf));
@@ -51,14 +60,22 @@ async function storePDF(key: string, pdf: Blob) {
 
 /**
  * Returns the URL the PDF viewer should load: a temporary file when the app could read or download the PDF itself, or
- * `sourceURL` when it couldn't or the file isn't a protected one. Returns undefined while the PDF is on its way.
+ * `sourceURL` when it couldn't, when the file isn't a protected one or when `canStore` is false. Returns undefined while
+ * the PDF is on its way.
  */
-function useStoredPDFSource(sourceURL: string | undefined) {
-    const storageKey = getStorageKey(sourceURL);
-    const [result, setResult] = useState<{sourceURL: string; url: string}>();
+function useStoredPDFSource(sourceURL: string | undefined, canStore = true) {
+    const storageKey = canStore ? getStorageKey(sourceURL) : undefined;
+
+    // A renewed session only changes the token in the URL. The open PDF stays as it is then, so the reader keeps their page.
+    const [request, setRequest] = useState({sourceURL, storageKey});
+    if (request.storageKey !== storageKey) {
+        setRequest({sourceURL, storageKey});
+    }
+    const [result, setResult] = useState<{request: typeof request; objectURL?: string}>();
 
     useEffect(() => {
-        if (!sourceURL || !storageKey) {
+        const {sourceURL: requestURL, storageKey: requestKey} = request;
+        if (!requestURL || !requestKey) {
             return;
         }
         const abortController = new AbortController();
@@ -66,11 +83,11 @@ function useStoredPDFSource(sourceURL: string | undefined) {
         let objectURL: string | undefined;
 
         const loadPDF = async () => {
-            let pdf = await findStoredPDF(storageKey);
+            let pdf = await findStoredPDF(requestKey);
             const isStored = !!pdf;
             if (!pdf && !signal.aborted) {
                 try {
-                    const response = await fetch(sourceURL, {signal});
+                    const response = await fetch(requestURL, {signal});
                     pdf = response.ok ? await response.blob() : undefined;
                 } catch {
                     // The viewer downloads the PDF itself below, and reports the error if that fails too
@@ -83,9 +100,9 @@ function useStoredPDFSource(sourceURL: string | undefined) {
             if (pdf) {
                 objectURL = URL.createObjectURL(pdf);
             }
-            setResult({sourceURL, url: objectURL ?? sourceURL});
+            setResult({request, objectURL});
             if (pdf && !isStored) {
-                await storePDF(storageKey, pdf);
+                await storePDF(requestKey, pdf);
             }
         };
         loadPDF();
@@ -96,12 +113,15 @@ function useStoredPDFSource(sourceURL: string | undefined) {
                 URL.revokeObjectURL(objectURL);
             }
         };
-    }, [sourceURL, storageKey]);
+    }, [request]);
 
     if (!storageKey) {
         return sourceURL;
     }
-    return result?.sourceURL === sourceURL ? result?.url : undefined;
+    if (result?.request !== request) {
+        return undefined;
+    }
+    return result.objectURL ?? sourceURL;
 }
 
 export default useStoredPDFSource;

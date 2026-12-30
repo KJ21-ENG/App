@@ -139,8 +139,8 @@ function ReceiptPDFOverlay({sourceURL, isAuthTokenRequired = true, onLoadFailure
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Run once on mount; canvas limits are one-time browser measurements that don't change
     }, []);
 
-    const fileURL = isAuthTokenRequired ? addEncryptedAuthTokenToURL(sourceURL, session?.encryptedAuthToken ?? '') : sourceURL;
-    const storedFileURL = useStoredPDFSource(fileURL);
+    const signedURL = isAuthTokenRequired ? addEncryptedAuthTokenToURL(sourceURL, session?.encryptedAuthToken ?? '') : sourceURL;
+    const fileURL = useStoredPDFSource(signedURL);
 
     // Track which URL failed so hasFailed resets automatically when fileURL changes (e.g. after auth token refresh),
     // mirroring the pattern in ThumbnailImage. No useEffect needed — the comparison runs synchronously during render.
@@ -166,8 +166,8 @@ function ReceiptPDFOverlay({sourceURL, isAuthTokenRequired = true, onLoadFailure
         if (!loadedDocument) {
             return;
         }
-        return shareReceiptPDF(fileURL, loadedDocument);
-    }, [fileURL, loadedDocument]);
+        return shareReceiptPDF(signedURL, loadedDocument);
+    }, [signedURL, loadedDocument]);
 
     // If the PDF can't be rendered, fall back to the thumbnail underneath by rendering nothing.
     if (hasFailed) {
@@ -175,7 +175,7 @@ function ReceiptPDFOverlay({sourceURL, isAuthTokenRequired = true, onLoadFailure
     }
 
     const handleLoadError = () => {
-        setFailedURL(fileURL);
+        setFailedURL(fileURL ?? null);
         onLoadFailure?.();
     };
 
@@ -198,9 +198,9 @@ function ReceiptPDFOverlay({sourceURL, isAuthTokenRequired = true, onLoadFailure
             >
                 {/* Only the visible page is drawn. PDFPreviewer measures every page before showing any, which takes
                     tens of seconds on long PDFs and isn't needed when one page is shown at a time. */}
-                {oversampleWidth > 0 && !!storedFileURL && (
+                {oversampleWidth > 0 && !!fileURL && (
                     <Document
-                        file={storedFileURL}
+                        file={fileURL}
                         options={PDF_DOCUMENT_OPTIONS}
                         loading={null}
                         error={null}
