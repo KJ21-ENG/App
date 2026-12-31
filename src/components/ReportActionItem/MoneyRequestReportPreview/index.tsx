@@ -84,6 +84,19 @@ function getExpenseIOUAction(transaction: Transaction): OnyxEntry<ReportAction> 
     return getExpenseCreationIOUActionForTransactionID(Object.values(getAllReportActions(transaction.reportID) ?? {}), transaction.transactionID);
 }
 
+/**
+ * The lists live in their own hook so React Compiler can keep them between renders. In the component below, hooks called after
+ * them prevent that, and a re-render without new data (such as a panel opening over the chat) redrew every expense of every card.
+ */
+function useReportPreviewTransactions(iouReportID: string | undefined, isOffline: boolean) {
+    const reportTransactionsCollection = useReportTransactionsCollection(iouReportID);
+    // Full set of the report's transactions (matches ReportUtils' `getReportTransactions`). Used for the receipt/scan/
+    // reimbursable derivations so they include optimistically-deleted rows, exactly as before the decomposition.
+    const allReportTransactions = Object.values(reportTransactionsCollection ?? {}).filter((transaction): transaction is Transaction => !!transaction);
+    const transactions = allReportTransactions.filter((transaction) => isOffline || transaction.pendingAction !== CONST.RED_BRICK_ROAD_PENDING_ACTION.DELETE);
+    return {allReportTransactions, transactions, transactionsWithReceipts: getTransactionsWithReceipts(allReportTransactions)};
+}
+
 function MoneyRequestReportPreview({
     iouReportID,
     iouReport,
@@ -108,13 +121,8 @@ function MoneyRequestReportPreview({
     const [invoiceReceiverPolicy] = useOnyx(`${ONYXKEYS.COLLECTION.POLICY}${getNonEmptyStringOnyxID(invoiceReceiverPolicyID)}`);
     const invoiceReceiverAccountID = chatReport?.invoiceReceiver && 'accountID' in chatReport.invoiceReceiver ? chatReport.invoiceReceiver.accountID : undefined;
     const [invoiceReceiverPersonalDetail] = usePersonalDetail(invoiceReceiverAccountID);
-    const reportTransactionsCollection = useReportTransactionsCollection(iouReportID);
     const {isOffline} = useNetwork();
-    // Full set of the report's transactions (matches ReportUtils' `getReportTransactions`). Used for the receipt/scan/
-    // reimbursable derivations below so they include optimistically-deleted rows, exactly as before the decomposition.
-    // Kept local to this component rather than passed down, so children only receive the derived values they need.
-    const allReportTransactions = Object.values(reportTransactionsCollection ?? {}).filter((transaction): transaction is Transaction => !!transaction);
-    const transactions = allReportTransactions.filter((transaction) => isOffline || transaction.pendingAction !== CONST.RED_BRICK_ROAD_PENDING_ACTION.DELETE);
+    const {allReportTransactions, transactions, transactionsWithReceipts} = useReportPreviewTransactions(iouReportID, isOffline);
     const orderedTransactionsRef = useRef<Transaction[]>([]);
     const handleOrderedTransactionsChange = (orderedTransactions: Transaction[]) => {
         orderedTransactionsRef.current = orderedTransactions;
@@ -143,7 +151,6 @@ function MoneyRequestReportPreview({
         selector: isLoadingInitialReportActionsSelector,
     });
     const cascadeTimerRef = useRef<{timer: ReturnType<typeof setTimeout>; release: () => void} | null>(null);
-    const transactionsWithReceipts = getTransactionsWithReceipts(allReportTransactions);
     const hasNonReimbursableTransactions = hasNonReimbursableTransactionsTransactionUtils(allReportTransactions);
     const areAllRequestsBeingSmartScanned = areAllRequestsBeingSmartScannedReportUtils(action, allReportTransactions);
     const [policy] = useOnyx(`${ONYXKEYS.COLLECTION.POLICY}${getPolicyIDOrDefault(policyID)}`, {selector: reportPreviewPolicySelector});
