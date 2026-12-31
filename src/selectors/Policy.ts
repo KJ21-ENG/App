@@ -511,6 +511,17 @@ type ReportPreviewPolicy = Pick<
     | 'customUnits'
 >;
 
+/** Who pays, and achAccount only when it holds a bank account */
+const getStablePayerFields = (policy: Policy): PolicyPaymentAttribution =>
+    isFlipFixed()
+        ? {
+              reimburser: getPolicyReimburserEmail(policy),
+              achAccount: policy.achAccount?.bankAccountID || policy.achAccount?.accountNumber ? policy.achAccount : undefined,
+          }
+        : {reimburser: policy.reimburser, achAccount: policy.achAccount};
+
+const policyWithStablePayerSelector = (policy: OnyxEntry<Policy>): OnyxEntry<Policy> => (policy && isFlipFixed() ? {...policy, ...getStablePayerFields(policy)} : policy);
+
 const reportPreviewPolicySelector = (policy: OnyxEntry<Policy>): ReportPreviewPolicy | undefined => {
     if (!policy) {
         return undefined;
@@ -533,10 +544,7 @@ const reportPreviewPolicySelector = (policy: OnyxEntry<Policy>): ReportPreviewPo
         preventSelfApproval: policy.preventSelfApproval,
         preventPayoutNonReimbursableReports: policy.preventPayoutNonReimbursableReports,
         reimbursementChoice: policy.reimbursementChoice,
-        // Without a bank account, achAccount only names the payer. The server clears and resends it around every new expense,
-        // so pass on who pays instead, which stays the same.
-        reimburser: isFlipFixed() ? getPolicyReimburserEmail(policy) : policy.reimburser,
-        achAccount: !isFlipFixed() || policy.achAccount?.bankAccountID ? policy.achAccount : undefined,
+        ...getStablePayerFields(policy),
         autoReimbursement: policy.autoReimbursement,
         autoReimbursementLimit: policy.autoReimbursementLimit,
         autoReporting: policy.autoReporting,
@@ -821,7 +829,7 @@ const policyGlobalReimbursementFXPreferCompanySelector = (policy: OnyxEntry<Poli
 
 /** The policy fields that attribute a payment to a bank account (see `getBankAccountLastFourDigits`). */
 const policyPaymentAttributionSelector = (policy: OnyxEntry<Policy>): PolicyPaymentAttribution | undefined =>
-    policy ? {achAccount: policy.achAccount, reimburser: policy.reimburser} : undefined;
+    policy ? getStablePayerFields(policy) : undefined;
 
 function isAdminForPolicyByIDSelector(policyID?: string) {
     return (policies: OnyxCollection<Policy> | null): boolean => {
@@ -917,6 +925,7 @@ export {
     policyDefaultBankAccountIDSelector,
     policyGlobalReimbursementFXPreferCompanySelector,
     policyPaymentAttributionSelector,
+    policyWithStablePayerSelector,
     createAdminPoliciesSelector,
     isAdminForPolicyByIDSelector,
     isCollectingDepositAccountsSelector,
