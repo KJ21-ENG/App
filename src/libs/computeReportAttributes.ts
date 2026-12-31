@@ -43,6 +43,7 @@ import {translate as translateForLocale} from './Localize';
 import {getIsOffline} from './NetworkState';
 import Permissions from './Permissions';
 import {getLoginByAccountID} from './PersonalDetailsUtils';
+import {getPolicyReimburserEmail} from './PolicyPaymentUtils';
 import {isPolicyFieldListEmpty} from './PolicyUtils';
 import {getLinkedTransactionID, getOriginalMessage, isDeletedAction, isReportPreviewAction} from './ReportActionsUtils';
 import {isActionOfType} from './ReportActionTypeGuards';
@@ -104,8 +105,7 @@ const hasPolicyRelevantFieldChanged = (prev: Policy | null | undefined, next: Po
         prev.reimbursementChoice !== next.reimbursementChoice ||
         prev.autoReimbursementLimit !== next.autoReimbursementLimit ||
         prev.role !== next.role ||
-        prev.reimburser !== next.reimburser ||
-        prev.achAccount?.reimburser !== next.achAccount?.reimburser ||
+        getPolicyReimburserEmail(prev) !== getPolicyReimburserEmail(next) ||
         prev.autoReimbursement?.limit !== next.autoReimbursement?.limit
     );
 };
