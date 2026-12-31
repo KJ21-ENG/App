@@ -560,6 +560,34 @@ describe('MoneyRequestReportPreview', () => {
         expect(screen.getAllByTestId('TransactionPreviewSkeletonView', {includeHiddenElements: true})).toHaveLength(2);
     });
 
+    it('shows an expense whose reject failed with the action of its own report', async () => {
+        // Given an expense the server refused to reject. It stays on this report, but it points at the report it was moved to,
+        // and the action it left behind here is waiting to be deleted.
+        const movedToReportID = `${mockIOUReport.reportID}9`;
+        const rejectedTransaction: Transaction = {...mockTransaction, reportID: movedToReportID, rejectFailedFromReportID: mockIOUReport.reportID};
+        const originalMessage = {IOUTransactionID: mockTransaction.transactionID, type: CONST.IOU.TYPE.CREATE, amount: 77700, currency: CONST.CURRENCY.USD};
+        setReportPreviewData({transactions: [rejectedTransaction]});
+        await act(async () => {
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.TRANSACTION}${mockTransaction.transactionID}`, rejectedTransaction);
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${mockIOUReport.reportID}`, {
+                leftBehind: {...mockAction, reportActionID: 'leftBehind', originalMessage, pendingAction: CONST.RED_BRICK_ROAD_PENDING_ACTION.DELETE},
+            });
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${movedToReportID}`, {
+                live: {...mockAction, reportActionID: 'live', originalMessage},
+            });
+        });
+
+        // When the report preview renders
+        renderPage({});
+        await waitForBatchedUpdatesWithAct();
+        setCurrentWidth();
+        await waitForBatchedUpdatesWithAct();
+
+        // Then the expense shows its amount and not the amount of the deleted action
+        expect(screen.getAllByText(getTransactionDisplayAmountAndMetadataText(mockTransaction).transactionDisplayAmount).length).toBeGreaterThanOrEqual(1);
+        expect(screen.queryByText(TestHelper.convertToDisplayString(77700, CONST.CURRENCY.USD))).not.toBeOnTheScreen();
+    });
+
     it('renders the empty placeholder immediately without waiting for width', async () => {
         setReportPreviewData({transactions: []});
 
