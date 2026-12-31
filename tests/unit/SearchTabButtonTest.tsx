@@ -6,7 +6,7 @@ import SearchTabButton from '@components/Navigation/NavigationTabBar/SearchTabBu
 
 import interceptAnonymousUser from '@libs/interceptAnonymousUser';
 import {clearSearchTabContentReady, getIsSearchTabHovered, markSearchTabContentReady, setIsSearchTabHovered} from '@libs/Navigation/helpers/searchTabPreloadStore';
-import {buildSearchQueryJSON} from '@libs/SearchQueryUtils';
+import {buildCannedSearchQuery, buildSearchQueryJSON} from '@libs/SearchQueryUtils';
 
 import CONST from '@src/CONST';
 import NAVIGATORS from '@src/NAVIGATORS';
@@ -22,6 +22,7 @@ import waitForBatchedUpdatesWithAct from '../utils/waitForBatchedUpdatesWithAct'
 
 const mockStartSpan = jest.fn();
 const mockNavigate = jest.fn();
+const mockDispatch = jest.fn();
 
 let mockRootState: unknown;
 
@@ -79,6 +80,9 @@ jest.mock('@libs/Navigation/navigationRef', () => ({
     __esModule: true,
     default: {
         getRootState: () => mockRootState,
+        dispatch: (action: unknown) => {
+            mockDispatch(action);
+        },
     },
 }));
 
@@ -98,7 +102,7 @@ jest.mock('@libs/telemetry/activeSpans', () => ({
     },
 }));
 
-function buildRootState(preloadedRouteKeys: string[]) {
+function buildRootState(preloadedRouteKeys: string[], searchQuery?: string) {
     return {
         key: 'root-state',
         index: 0,
@@ -112,7 +116,11 @@ function buildRootState(preloadedRouteKeys: string[]) {
                     preloadedRouteKeys,
                     routes: [
                         {key: 'home-route', name: SCREENS.HOME},
-                        {key: 'search-route', name: NAVIGATORS.SEARCH_FULLSCREEN_NAVIGATOR},
+                        {
+                            key: 'search-route',
+                            name: NAVIGATORS.SEARCH_FULLSCREEN_NAVIGATOR,
+                            ...(searchQuery ? {state: {key: 'search-state', index: 0, routes: [{key: 'search-root', name: SCREENS.SEARCH.ROOT, params: {q: searchQuery}}]}} : {}),
+                        },
                     ],
                 },
             },
@@ -190,6 +198,44 @@ describe('SearchTabButton', () => {
 
         // And the route is built from the stored last search and last expenses query, so the tab reopens where the user left it
         expect(getSearchTabRoute).toHaveBeenCalledWith(mockRootState, expect.objectContaining({searchKey: CONST.SEARCH.SEARCH_KEYS.REPORTS}), lastExpensesQuery);
+        expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('only switches the tab when the mounted Spend page already shows its search', async () => {
+        // Given a Spend page that stays mounted behind Home, on a query in its normal form
+        mockRootState = buildRootState([], buildCannedSearchQuery());
+        render(
+            <SearchTabButton
+                selectedTab={NAVIGATION_TABS.HOME}
+                isWideLayout
+            />,
+        );
+
+        // When the user taps the Spend tab
+        fireEvent.press(screen.getByTestId('search-tab-button'));
+        await waitForBatchedUpdatesWithAct();
+
+        // Then the tab is focused without params, because the same params in a new object would redraw every row of the page
+        expect(mockDispatch).toHaveBeenCalledWith({type: 'JUMP_TO', payload: {name: NAVIGATORS.SEARCH_FULLSCREEN_NAVIGATOR}, target: 'tab-state'});
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('opens the route when the mounted Spend page shows a query that is not in its normal form', async () => {
+        // Given a Spend page that was opened from a typed address
+        mockRootState = buildRootState([], 'merchant:coffee type:expense');
+        render(
+            <SearchTabButton
+                selectedTab={NAVIGATION_TABS.HOME}
+                isWideLayout
+            />,
+        );
+
+        // When the user taps the Spend tab
+        fireEvent.press(screen.getByTestId('search-tab-button'));
+        await waitForBatchedUpdatesWithAct();
+
+        // Then the route is opened as before, because it brings the query into its normal form
+        expect(mockDispatch).not.toHaveBeenCalled();
         expect(mockNavigate).toHaveBeenCalledTimes(1);
     });
 

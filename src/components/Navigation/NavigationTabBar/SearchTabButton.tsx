@@ -13,14 +13,17 @@ import {startNavigateToReportsTabSpans} from '@libs/telemetry/startTabNavigation
 import navigationRef from '@navigation/navigationRef';
 
 import CONST from '@src/CONST';
+import NAVIGATORS from '@src/NAVIGATORS';
 import ONYXKEYS from '@src/ONYXKEYS';
 import {lastExpensesSearchQuerySelector} from '@src/selectors/SearchFilters';
 
 import type {ValueOf} from 'type-fest';
 
+import {TabActions} from '@react-navigation/native';
 import React, {useEffect} from 'react';
 import Onyx from 'react-native-onyx';
 
+import getReusableSearchTabStateKey from './getReusableSearchTabStateKey';
 import getSearchTabRoute from './getSearchTabRoute';
 import NAVIGATION_TABS from './NAVIGATION_TABS';
 import TabBarItem from './TabBarItem';
@@ -50,7 +53,18 @@ function SearchTabButton({selectedTab, isWideLayout, isCompact = false}: SearchT
         interceptAnonymousUser(() => {
             startNavigateToReportsTabSpans();
 
-            Navigation.navigate(getSearchTabRoute(navigationRef.getRootState(), lastSearchParams, lastExpensesSearchQuery));
+            const rootState = navigationRef.getRootState();
+            const reusableSearchTabStateKey = getReusableSearchTabStateKey(rootState);
+            if (reusableSearchTabStateKey) {
+                // Focusing the tab without params keeps the route of the mounted page. The same params in a new object would redraw every row and button on it.
+                navigationRef.dispatch({
+                    ...TabActions.jumpTo(NAVIGATORS.SEARCH_FULLSCREEN_NAVIGATOR),
+                    target: reusableSearchTabStateKey,
+                });
+                return;
+            }
+
+            Navigation.navigate(getSearchTabRoute(rootState, lastSearchParams, lastExpensesSearchQuery));
         }, session);
     };
     const getSignedInLinkRoute = useSignedInLinkRoute();
