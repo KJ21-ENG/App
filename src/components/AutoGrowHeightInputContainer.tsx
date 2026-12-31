@@ -272,11 +272,23 @@ function AutoGrowHeightInputContainer({children, style, shouldKeepMinimumHeight 
         }
 
         const predictedSlotHeight = Math.max(availableHeightRef.current - androidKeyboardHeight, variables.componentSizeLarge);
-        if (areHeightsEqual(predictedSlotHeight, availableHeightRef.current) || !applyAndroidSlotHeight(predictedSlotHeight)) {
+        if (areHeightsEqual(predictedSlotHeight, availableHeightRef.current)) {
             return;
         }
+        if (!applyAndroidSlotHeight(predictedSlotHeight)) {
+            // A value that fits the slot settles without measuring the content around the input. When it does not fit above the keyboard, a clamp at the
+            // smaller slot measures that content without a probe, because the input gets shorter.
+            const contentHeight = contentLayoutRef.current.height;
+            const isContentAroundInputUnknown = reservedContentHeightRef.current === null && measurementPhaseRef.current === 'normal' && minimumSlotHeightRef.current === 0;
+            if (!isContentAroundInputUnknown || contentHeight <= predictedSlotHeight + 1 || contentHeight > availableHeightRef.current + 1) {
+                return;
+            }
+            settledContentRef.current = {contentHeight, maxAutoGrowHeight: maxAutoGrowHeightRef.current, reservedContentHeight: null};
+            availableHeightRef.current = predictedSlotHeight;
+            startMeasurement('clamp', predictedSlotHeight);
+        }
         predictedAndroidSlotHeightRef.current = predictedSlotHeight;
-    }, [androidKeyboardHeight, applyAndroidSlotHeight, keyboardHeight]);
+    }, [androidKeyboardHeight, applyAndroidSlotHeight, keyboardHeight, startMeasurement]);
 
     // Android emits no layout when the slot keeps its size, as in a form the keyboard does not resize. Once the keyboard is shown, or starts to hide
     // before the slot shrank, measure the slot so the input does not stay sized for a keyboard that did not shrink it.
