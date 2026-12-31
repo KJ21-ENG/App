@@ -56,7 +56,6 @@ import type {OnyxCollection, OnyxEntry} from 'react-native-onyx';
 
 import {isTrackIntentUserSelector} from '@selectors/Onboarding';
 import {accountIDSelector} from '@selectors/PersonalDetails';
-import {policyWithStablePayerSelector} from '@selectors/Policy';
 import {optionRowReportMetadataSelector} from '@selectors/ReportMetaData';
 import React from 'react';
 
@@ -199,7 +198,7 @@ function OptionRowLHNData({isOptionFocused = false, viewMode = 'default', report
     const [oneTransactionThreadReport] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT}${getNonEmptyStringOnyxID(reportAttributes?.oneTransactionThreadReportID)}`);
     const [transactionThreadReportActions] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${getNonEmptyStringOnyxID(reportAttributes?.oneTransactionThreadReportID)}`);
     const visibleReportActionsData = useVisibleReportActions(reportID, reportAttributes?.oneTransactionThreadReportID);
-    const [policy] = useOnyx(`${ONYXKEYS.COLLECTION.POLICY}${getNonEmptyStringOnyxID(fullReport?.policyID)}`, {selector: policyWithStablePayerSelector});
+    const [policy] = useOnyx(`${ONYXKEYS.COLLECTION.POLICY}${getNonEmptyStringOnyxID(fullReport?.policyID)}`);
     const [policyTags] = useOnyx(`${ONYXKEYS.COLLECTION.POLICY_TAGS}${fullReport?.policyID}`);
     const reimburserAccountID = usePersonalDetailByLogin(getPolicyReimburserEmail(policy), accountIDSelector);
     const [parentReportActions] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${getNonEmptyStringOnyxID(fullReport?.parentReportID)}`);

@@ -2,11 +2,9 @@ import type {LocalizedTranslate} from '@components/LocaleContextProvider';
 
 import {hasSynchronizationErrorMessage, isConnectionInProgress, isConnectionUnverified} from '@libs/actions/connections';
 import {getDisplayNameForWorkspace} from '@libs/actions/Policy/Policy';
-import {isFlipFixed} from '@libs/f1Switch';
 import {getConnectedHRProvider} from '@libs/merge/HRUtils';
 import {isMergeConnectionName, isMergeSyncing} from '@libs/merge/MergeUtils';
 import {getConnectedATSProvider} from '@libs/merge/RecruitingUtils';
-import {getPolicyReimburserEmail} from '@libs/PolicyPaymentUtils';
 import type {PolicyPaymentAttribution} from '@libs/PolicyPaymentUtils';
 import {
     canCreateReportOnPolicy,
@@ -511,17 +509,6 @@ type ReportPreviewPolicy = Pick<
     | 'customUnits'
 >;
 
-/** Who pays, and achAccount only when it holds a bank account */
-const getStablePayerFields = (policy: Policy): PolicyPaymentAttribution =>
-    isFlipFixed()
-        ? {
-              reimburser: getPolicyReimburserEmail(policy),
-              achAccount: policy.achAccount?.bankAccountID || policy.achAccount?.accountNumber ? policy.achAccount : undefined,
-          }
-        : {reimburser: policy.reimburser, achAccount: policy.achAccount};
-
-const policyWithStablePayerSelector = (policy: OnyxEntry<Policy>): OnyxEntry<Policy> => (policy && isFlipFixed() ? {...policy, ...getStablePayerFields(policy)} : policy);
-
 const reportPreviewPolicySelector = (policy: OnyxEntry<Policy>): ReportPreviewPolicy | undefined => {
     if (!policy) {
         return undefined;
@@ -544,7 +531,8 @@ const reportPreviewPolicySelector = (policy: OnyxEntry<Policy>): ReportPreviewPo
         preventSelfApproval: policy.preventSelfApproval,
         preventPayoutNonReimbursableReports: policy.preventPayoutNonReimbursableReports,
         reimbursementChoice: policy.reimbursementChoice,
-        ...getStablePayerFields(policy),
+        reimburser: policy.reimburser,
+        achAccount: policy.achAccount,
         autoReimbursement: policy.autoReimbursement,
         autoReimbursementLimit: policy.autoReimbursementLimit,
         autoReporting: policy.autoReporting,
@@ -829,7 +817,7 @@ const policyGlobalReimbursementFXPreferCompanySelector = (policy: OnyxEntry<Poli
 
 /** The policy fields that attribute a payment to a bank account (see `getBankAccountLastFourDigits`). */
 const policyPaymentAttributionSelector = (policy: OnyxEntry<Policy>): PolicyPaymentAttribution | undefined =>
-    policy ? getStablePayerFields(policy) : undefined;
+    policy ? {achAccount: policy.achAccount, reimburser: policy.reimburser} : undefined;
 
 function isAdminForPolicyByIDSelector(policyID?: string) {
     return (policies: OnyxCollection<Policy> | null): boolean => {
@@ -925,7 +913,6 @@ export {
     policyDefaultBankAccountIDSelector,
     policyGlobalReimbursementFXPreferCompanySelector,
     policyPaymentAttributionSelector,
-    policyWithStablePayerSelector,
     createAdminPoliciesSelector,
     isAdminForPolicyByIDSelector,
     isCollectingDepositAccountsSelector,

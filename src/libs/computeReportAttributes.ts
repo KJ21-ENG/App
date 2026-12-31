@@ -38,13 +38,11 @@ import {isBillPayHistoryActionType} from './BillPayReportActionUtils';
 import computeReportName from './computeReportName';
 import {convertToDisplayStringForLocale, convertToDisplayStringWithoutCurrencyForLocale} from './CurrencyUtils';
 import {getCachedEnvironment} from './Environment/getEnvironment';
-import {isFlipFixed} from './f1Switch';
 import {formatPhoneNumberWithCountryCode} from './LocalePhoneNumber';
 import {translate as translateForLocale} from './Localize';
 import {getIsOffline} from './NetworkState';
 import Permissions from './Permissions';
 import {getLoginByAccountID} from './PersonalDetailsUtils';
-import {getPolicyReimburserEmail} from './PolicyPaymentUtils';
 import {isPolicyFieldListEmpty} from './PolicyUtils';
 import {getLinkedTransactionID, getOriginalMessage, isDeletedAction, isReportPreviewAction} from './ReportActionsUtils';
 import {isActionOfType} from './ReportActionTypeGuards';
@@ -106,9 +104,8 @@ const hasPolicyRelevantFieldChanged = (prev: Policy | null | undefined, next: Po
         prev.reimbursementChoice !== next.reimbursementChoice ||
         prev.autoReimbursementLimit !== next.autoReimbursementLimit ||
         prev.role !== next.role ||
-        (isFlipFixed()
-            ? getPolicyReimburserEmail(prev) !== getPolicyReimburserEmail(next)
-            : prev.reimburser !== next.reimburser || prev.achAccount?.reimburser !== next.achAccount?.reimburser) ||
+        prev.reimburser !== next.reimburser ||
+        prev.achAccount?.reimburser !== next.achAccount?.reimburser ||
         prev.autoReimbursement?.limit !== next.autoReimbursement?.limit
     );
 };
