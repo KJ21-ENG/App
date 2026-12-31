@@ -1,6 +1,8 @@
 import {READ_COMMANDS, SIDE_EFFECT_REQUEST_COMMANDS, WRITE_COMMANDS} from '@libs/API/types';
+import {isWorkspaceStill} from '@libs/f1Switch';
 import Log from '@libs/Log';
 import {buildReadPaginationUpdates, isPaginatedRequest} from '@libs/Middleware/Pagination';
+import {isRecord} from '@libs/ObjectUtils';
 import Pusher from '@libs/Pusher';
 import PusherUtils from '@libs/PusherUtils';
 import reconcileFailureDataWithServerErrors from '@libs/reconcileFailureDataWithServerErrors';
@@ -19,6 +21,7 @@ import {isEmptyObject} from '@src/types/utils/EmptyObject';
 import type {OnyxKey, OnyxUpdate} from 'react-native-onyx';
 import type {Merge} from 'type-fest';
 
+import {deepEqual} from 'fast-equals';
 import Onyx from 'react-native-onyx';
 
 import {getResetSignInFlowUpdate, signOutFromOldDot} from './HybridApp';
@@ -169,6 +172,55 @@ function applyPaginationUpdates<TKey extends OnyxKey>(request: PaginatedRequest<
     return writePromise;
 }
 
+/** TEST BUILD ONLY (lane F1, round R33): names, never values, of the workspace fields that a server answer changes */
+let f1Policies: Record<string, unknown> = {};
+Onyx.connectWithoutView({
+    key: ONYXKEYS.COLLECTION.POLICY,
+    waitForCollectionCallback: true,
+    callback: (policies) => {
+        f1Policies = policies ?? {};
+    },
+});
+
+function f1Describe(value: unknown): string {
+    if (Array.isArray(value)) {
+        return `list of ${value.length}`;
+    }
+    if (typeof value === 'string') {
+        return `text of ${value.length}`;
+    }
+    return value === null || typeof value === 'boolean' ? String(value) : typeof value;
+}
+
+function f1AddDifferences(before: unknown, after: unknown, path: string, names: string[]) {
+    if (isRecord(before) && isRecord(after)) {
+        for (const key of Object.keys(after)) {
+            f1AddDifferences(before[key], after[key], `${path}.${key.includes('@') ? '#' : key}`, names);
+        }
+        return;
+    }
+    if (names.length >= 12 || deepEqual(before, after) || (before === undefined && after === null)) {
+        return;
+    }
+    names.push(`${path} ${f1Describe(before)} to ${f1Describe(after)}`);
+}
+
+function f1CheckWorkspace(command: string, updates: AnyOnyxUpdate[] | undefined): AnyOnyxUpdate[] | undefined {
+    if (!Array.isArray(updates)) {
+        return updates;
+    }
+    return updates.filter((update) => {
+        if (typeof update.key !== 'string' || !update.key.startsWith(ONYXKEYS.COLLECTION.POLICY) || !isRecord(update.value)) {
+            return true;
+        }
+        const names: string[] = [];
+        f1AddDifferences(f1Policies[update.key], update.value, 'policy', names);
+        const isSkipped = isWorkspaceStill() && (command === WRITE_COMMANDS.OPEN_REPORT || command === READ_COMMANDS.OPEN_DRAFT_WORKSPACE_REQUEST);
+        Log.info(`[F1] workspace ${command} ${isSkipped ? 'skipped' : 'written'} changes ${names.length}: ${names.join(', ')}`);
+        return !isSkipped;
+    });
+}
+
 function applyHTTPSOnyxUpdates<TKey extends OnyxKey>(
     request: Request<TKey>,
     response: Response<TKey>,
@@ -189,7 +241,7 @@ function applyHTTPSOnyxUpdates<TKey extends OnyxKey>(
     // apply successData or failureData. This ensures that we do not update any pending, loading, or other UI states contained
     // in successData/failureData until after the component has received and API data.
     const onyxDataWithSignInFlowReset = getUpdatesWithSignInFlowReset(response.onyxData);
-    const onyxData: AnyOnyxUpdate[] | undefined = onyxDataWithSignInFlowReset ?? response.onyxData;
+    const onyxData: AnyOnyxUpdate[] | undefined = f1CheckWorkspace(request.command, onyxDataWithSignInFlowReset ?? response.onyxData);
 
     // Search, GetInsights and GetInsightsDetails write their results and their request's data to the same snapshots, so one update renders and stores them once
     if (SINGLE_UPDATE_COMMANDS.has(request.command) && !onyxDataWithSignInFlowReset) {

@@ -3,10 +3,12 @@ import Log from './Log';
 /**
  * TEST BUILD ONLY (lane F1, round R33). The two sides take turns inside one app process: every opened chat gets the next one.
  * today = as shipped, the report cards get new expense lists on every render
- * cards = the lists are kept between renders
+ * still = as shipped, but the workspace in the answers of OpenReport and OpenDraftWorkspaceRequest is not written again
+ * both = still, and the card lists are kept between renders
  * The second half times the rendering of the chat's parts, the same on both sides.
  */
-type Side = 'today' | 'cards';
+type Side = 'today' | 'still' | 'both';
+const SIDES: Side[] = ['today', 'still', 'both'];
 
 type OpenPart = {name: string; start: number; inner: number};
 
@@ -16,14 +18,20 @@ const openParts: OpenPart[] = [];
 const totals = new Map<string, {count: number; time: number}>();
 
 function flipSide(): Side {
-    f1.side = f1.count % 2 === 0 ? 'today' : 'cards';
+    f1.side = SIDES.at(f1.count % SIDES.length) ?? 'today';
     f1.count += 1;
     Log.info(`[F1] arm ${f1.side} number ${f1.count}`);
     return f1.side;
 }
 
+/** The report cards and the violations work as shipped on every side but "both" */
 function isTodaySide() {
-    return f1.side === 'today';
+    return f1.side !== 'both';
+}
+
+/** On "still" and "both" a server answer does not write the workspace again */
+function isWorkspaceStill() {
+    return f1.side !== 'today';
 }
 
 function logTotals() {
@@ -69,4 +77,4 @@ function endPart(name: string) {
     f1.timer ??= setTimeout(logTotals, 150);
 }
 
-export {countReason, endPart, flipSide, isTodaySide, startPart};
+export {countReason, endPart, flipSide, isTodaySide, isWorkspaceStill, startPart};
