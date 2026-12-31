@@ -6,6 +6,7 @@ import clearSelectedText from '@libs/clearSelectedText/clearSelectedText';
 import clearSelectedTextIfComposerBlurred from '@libs/clearSelectedTextIfComposerBlurred/clearSelectedTextIfComposerBlurred';
 import getIsNarrowLayout from '@libs/getIsNarrowLayout';
 import {setupHadTabNavigation} from '@libs/hadTabNavigation';
+import {nextArm} from '@libs/f1Arm';
 import Log from '@libs/Log';
 import {cancelSkipNextFocusRestore, skipNextFocusRestore} from '@libs/NavigationFocusReturn';
 import {filterObject, isRecord, shallowCompare} from '@libs/ObjectUtils';
@@ -1413,9 +1414,14 @@ function preInsertFullscreenUnderRHP(route: Route) {
     const routeCountBefore = stateBefore.routes.length;
     const lastKeyBefore = stateBefore.routes.at(-1)?.key;
 
+    const arm = nextArm(lastKeyBefore);
+    if (arm === 'none') {
+        return;
+    }
+
     navigationRef.current.dispatch({
         type: CONST.NAVIGATION.ACTION_TYPE.REPLACE_FULLSCREEN_UNDER_RHP,
-        payload: {route, shouldInsertPreMountBuffer: canNativeSwipeDismissRHP()},
+        payload: {route, shouldInsertPreMountBuffer: canNativeSwipeDismissRHP(), shouldKeepTabMounted: arm === 'keep' || arm === 'all'},
     });
 
     const stateAfter = navigationRef.current.getRootState();

@@ -23,6 +23,7 @@ import useSearchPageSetup from '@hooks/useSearchPageSetup';
 import useSeedMyExpensesSearch from '@hooks/useSeedMyExpensesSearch';
 import useThemeStyles from '@hooks/useThemeStyles';
 
+import Log from '@libs/Log';
 import {searchInServer} from '@libs/actions/Report';
 import {clearFooterConversion, search} from '@libs/actions/Search';
 import {shouldHideBillSearch} from '@libs/BillUtils';
@@ -47,6 +48,11 @@ import SearchPageWide from './SearchPageWide';
 type SearchPageProps = PlatformStackScreenProps<SearchFullscreenNavigatorParamList, typeof SCREENS.SEARCH.ROOT>;
 
 function SearchPage({route}: SearchPageProps) {
+    useEffect(() => {
+        Log.info('[F1] Spend page mounted');
+        return () => Log.info('[F1] Spend page unmounted');
+    }, []);
+
     const {translate} = useLocalize();
     useDocumentTitle(translate('common.spend'));
     const {shouldUseNarrowLayout} = useResponsiveLayout();

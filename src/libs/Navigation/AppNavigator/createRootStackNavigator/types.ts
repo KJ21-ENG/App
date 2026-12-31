@@ -28,7 +28,7 @@ type RootStackNavigatorActionType =
       }
     | {
           type: typeof CONST.NAVIGATION.ACTION_TYPE.REPLACE_FULLSCREEN_UNDER_RHP;
-          payload: {route: Route; shouldInsertPreMountBuffer?: boolean; preMountedRouteKey?: string};
+          payload: {route: Route; shouldInsertPreMountBuffer?: boolean; preMountedRouteKey?: string; shouldKeepTabMounted?: boolean};
       }
     | {
           type: typeof CONST.NAVIGATION.ACTION_TYPE.REMOVE_FULLSCREEN_UNDER_RHP;

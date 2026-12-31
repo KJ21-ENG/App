@@ -12,6 +12,7 @@ import useResponsiveLayout from '@hooks/useResponsiveLayout';
 import useThemeStyles from '@hooks/useThemeStyles';
 
 import {isMobile} from '@libs/Browser';
+import Log from '@libs/Log';
 import {getSpan} from '@libs/telemetry/activeSpans';
 
 import CONST from '@src/CONST';
@@ -29,6 +30,11 @@ function BaseSidebarScreen() {
     const {shouldUseNarrowLayout} = useResponsiveLayout();
     const shouldScrollMainHeader = useIsMobileWebLandscape();
     const shouldShowSkeleton = useAppLoadSkeletonState();
+
+    useEffect(() => {
+        Log.info('[F1] Inbox list mounted');
+        return () => Log.info('[F1] Inbox list unmounted');
+    }, []);
 
     // Tag an in-flight inbox-tab navigation span when the app-loading skeleton is shown instead of the
     // report list, so durations that include the openApp wait can be queried separately in Sentry.

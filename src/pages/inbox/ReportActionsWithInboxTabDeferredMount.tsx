@@ -1,9 +1,13 @@
 /** Defer mounting report actions until the initial Inbox tab transition settles. */
 import NavigationDeferredMount from '@components/NavigationDeferredMount';
 
+import {isArm} from '@libs/f1Arm';
+import Log from '@libs/Log';
+
 import CONST from '@src/CONST';
 
-import React from 'react';
+import {useNavigation} from '@react-navigation/native';
+import React, {useEffect, useState} from 'react';
 
 import ReportActionsLoadingSkeleton from './report/ReportActionsLoadingSkeleton';
 import ReportActions from './ReportActions';
@@ -17,7 +21,16 @@ type ReportActionsWithInboxTabDeferredMountProps = {
 };
 
 function ReportActionsWithInboxTabDeferredMount({reportID, shouldDefer}: ReportActionsWithInboxTabDeferredMountProps) {
-    if (!shouldDefer) {
+    const navigation = useNavigation();
+    // A chat that mounts under an open RHP must not hold up the taps on that RHP, so its messages mount as a transition.
+    const [isMountedCovered] = useState(() => isArm('defer', 'all') && !navigation.isFocused());
+    useEffect(() => {
+        Log.info(`[F1] chat mounted, covered ${!navigation.isFocused()}, deferred ${isMountedCovered}`);
+        return () => Log.info('[F1] chat unmounted');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    if (!shouldDefer && !isMountedCovered) {
         return <ReportActions />;
     }
 

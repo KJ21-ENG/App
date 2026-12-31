@@ -20,6 +20,7 @@ import useSidePanelActions from '@hooks/useSidePanelActions';
 import useThemeStyles from '@hooks/useThemeStyles';
 import useUnreadMarker from '@hooks/useUnreadMarker';
 
+import {isArm} from '@libs/f1Arm';
 import {isMobilePhoneWeb} from '@libs/isInLandscapeMode';
 import Navigation from '@libs/Navigation/Navigation';
 import type {PlatformStackRouteProp} from '@libs/Navigation/PlatformStackNavigation/types';
@@ -40,7 +41,7 @@ import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 import type SCREENS from '@src/SCREENS';
 
-import {useRoute} from '@react-navigation/native';
+import {useNavigation, useRoute} from '@react-navigation/native';
 import React, {useState} from 'react';
 
 import type {ReportActionsListProps} from './types';
@@ -58,6 +59,9 @@ import useRevealFocusedInputInList from './useRevealFocusedInputInList';
  * mounts it only once content is ready, so those hooks never run while a skeleton shows.
  */
 function ReportActionsListContent({reportID, onLayout}: ReportActionsListProps) {
+    const navigation = useNavigation();
+    // A chat that mounts under an open RHP only needs the rows of its first screen
+    const [drawDistance] = useState(() => (isArm('light', 'all') && !navigation.isFocused() ? 250 : 1500));
     const styles = useThemeStyles();
     const {translate} = useLocalize();
     const {isProduction} = useEnvironment();
@@ -254,7 +258,7 @@ function ReportActionsListContent({reportID, onLayout}: ReportActionsListProps) 
                     style={styles.overscrollBehaviorContain}
                     data={listData}
                     renderItem={renderItem}
-                    drawDistance={1500}
+                    drawDistance={drawDistance}
                     renderScrollComponent={renderActionSheetAwareScrollView}
                     contentContainerStyle={styles.chatContentScrollView}
                     ListHeaderComponent={listHeaderComponent}

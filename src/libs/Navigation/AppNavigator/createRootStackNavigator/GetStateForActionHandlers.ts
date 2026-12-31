@@ -692,8 +692,9 @@ function handleReplaceFullscreenUnderRHP(
 
         // The remount guards against a push-transition flash on narrow layout (#90985). Wide renders split screens without a
         // push animation, so it keeps the key: a remount would drop a pre-mounted screen and re-render the whole tab.
+        // A pre-insert keeps it too, because its push transition plays under the open RHP long before the reveal.
         let tabStateForReplace = updatedTabState;
-        if (!getIsNarrowLayout()) {
+        if (!getIsNarrowLayout() || action.payload.shouldKeepTabMounted) {
             tabStateForReplace = withFocusedTabInHistory(updatedTabState);
         } else if (existingTabState) {
             tabStateForReplace = markFocusedTabRouteForRemount(updatedTabState, existingTabState);
