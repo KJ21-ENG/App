@@ -1,4 +1,3 @@
-import TransactionPreview from '@components/ReportActionItem/TransactionPreview';
 import {useWideRHPActions} from '@components/WideRHPContextProvider';
 import {clearPendingRHPWidth} from '@components/WideRHPContextProvider/pendingRHPWidths';
 
@@ -26,7 +25,6 @@ import {
     getExpenseCreationIOUActionForTransactionID,
     getExpenseCreationTransactionID,
     getIOUActionForReportID,
-    getIOUActionsByTransactionID,
     getOriginalMessage,
     isDeletedAction,
     isMoneyRequestAction,
@@ -59,11 +57,10 @@ import Onyx from 'react-native-onyx';
 import type {MoneyRequestReportPreviewProps} from './types';
 
 import MoneyRequestReportPreviewContent from './MoneyRequestReportPreviewContent';
+import ReportPreviewTransaction from './ReportPreviewTransaction';
 import resolvePressOrigin from './resolvePressOrigin';
 
 const hasReportActionsSelector = (reportActions: OnyxEntry<ReportActions>) => Object.keys(reportActions ?? {}).length > 0;
-
-const iouActionsByTransactionIDSelector = (reportActions: OnyxEntry<ReportActions>): Record<string, ReportAction> => Object.fromEntries(getIOUActionsByTransactionID(reportActions));
 
 // The stagger between the report and the expense that design asked for: https://github.com/Expensify/App/pull/92546#issuecomment-4687440972
 const PRESSED_EXPENSE_CASCADE_DELAY = 180;
@@ -131,10 +128,6 @@ function MoneyRequestReportPreview({
     };
     const [hasIOUReportActions] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${getNonEmptyStringOnyxID(iouReportID)}`, {
         selector: hasReportActionsSelector,
-    });
-    // The expenses only re-render when something they show changes, so the actions they show need their own subscription.
-    const [iouActionsByTransactionID] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${getNonEmptyStringOnyxID(iouReportID)}`, {
-        selector: iouActionsByTransactionIDSelector,
     });
     const pendingExpenseTransactionRef = useRef<{transaction: Transaction; originRoute: string; conciergeChat: OnyxEntry<Report>; hasCompletedGuidedSetupFlow: boolean | undefined} | null>(
         null,
@@ -503,13 +496,11 @@ function MoneyRequestReportPreview({
     );
 
     const renderItem: ListRenderItem<Transaction> = ({item}) => {
-        const transactionIOUAction = iouActionsByTransactionID?.[item.transactionID];
         return (
-            <TransactionPreview
+            <ReportPreviewTransaction
+                transaction={item}
                 chatReport={chatReport}
-                action={transactionIOUAction}
                 contextAction={action}
-                reportID={item.reportID}
                 isBillSplit={isSplitBillAction}
                 isTrackExpense={isTrackExpenseAction}
                 isWhisper={isWhisper}
@@ -517,7 +508,6 @@ function MoneyRequestReportPreview({
                 iouReportID={iouReportID}
                 containerStyles={transactionPreviewContainerStyles}
                 transactionPreviewWidth={reportPreviewStyles.transactionPreviewCarouselStyle.width}
-                transactionID={item.transactionID}
                 reportPreviewAction={action}
                 onPreviewPressed={() => {
                     openTransactionFromPreview(item);
