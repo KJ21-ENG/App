@@ -20,6 +20,7 @@ import type {ReportAttributesComputeContext, ReportAttributesDependencyValues} f
 
 import dropUnchangedCollectionMembers from './actions/OnyxDerived/dropUnchangedCollectionMembers';
 import computeReportAttributes, {REPORT_ATTRIBUTES_DEPENDENCIES, resetReportAttributesComputeState} from './computeReportAttributes';
+import {timeAttributes} from './f1Switch';
 import getCollectionDelta from './getCollectionDelta';
 import Log from './Log';
 
@@ -155,7 +156,7 @@ function getReportAttributes(state: OnyxStateView): ReportAttributesDerivedValue
     }
 
     try {
-        cachedValue = computeReportAttributes(values, context);
+        cachedValue = timeAttributes(context.triggeredKeys ?? [], () => computeReportAttributes(values, context));
         cachedDependencyValues = values;
         failedDependencyValues = undefined;
     } catch (error) {

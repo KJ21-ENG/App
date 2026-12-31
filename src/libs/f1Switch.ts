@@ -3,12 +3,11 @@ import Log from './Log';
 /**
  * TEST BUILD ONLY (lane F1, round R33). The two sides take turns inside one app process: every opened chat gets the next one.
  * today = as shipped, the report cards get new expense lists on every render
- * still = as shipped, but the workspace in the answers of OpenReport and OpenDraftWorkspaceRequest is not written again
- * both = still, and the card lists are kept between renders
+ * fix = the payer is compared by who pays (reportPreviewPolicySelector and computeReportAttributes)
  * The second half times the rendering of the chat's parts, the same on both sides.
  */
-type Side = 'today' | 'still' | 'both';
-const SIDES: Side[] = ['today', 'still', 'both'];
+type Side = 'today' | 'fix';
+const SIDES: Side[] = ['today', 'fix'];
 
 type OpenPart = {name: string; start: number; inner: number};
 
@@ -24,14 +23,19 @@ function flipSide(): Side {
     return f1.side;
 }
 
-/** The report cards and the violations work as shipped on every side but "both" */
+/** Build 5: the card lists and the violations hook work as shipped on both sides */
 function isTodaySide() {
-    return f1.side !== 'both';
+    return true;
 }
 
-/** On "still" and "both" a server answer does not write the workspace again */
+/** Build 5: the payer is compared by who pays, not by the achAccount object */
+function isFlipFixed() {
+    return f1.side === 'fix';
+}
+
+/** Build 5: every server answer is written as shipped */
 function isWorkspaceStill() {
-    return f1.side !== 'today';
+    return false;
 }
 
 function logTotals() {
@@ -52,6 +56,25 @@ function logReasons() {
 function countReason(name: string) {
     reasons.set(name, (reasons.get(name) ?? 0) + 1);
     f1.reasonTimer ??= setTimeout(logReasons, 150);
+}
+
+let attributesCount = 0;
+
+/** Counts one report whose name and status are computed again */
+function countAttributes() {
+    attributesCount += 1;
+}
+
+/** Runs one computation of the report attributes and logs its time, the number of reports and which inputs were new (names of Onyx collections, no IDs) */
+function timeAttributes<T>(inputs: Iterable<string>, compute: () => T): T {
+    attributesCount = 0;
+    const start = performance.now();
+    const result = compute();
+    const time = performance.now() - start;
+    if (time >= 3 || attributesCount >= 5) {
+        Log.info(`[F1] attributes ${attributesCount} reports ${Math.round(time)} ms, new: ${Array.from(inputs).join(' ')}`);
+    }
+    return result;
 }
 
 function startPart(name: string) {
@@ -77,4 +100,4 @@ function endPart(name: string) {
     f1.timer ??= setTimeout(logTotals, 150);
 }
 
-export {countReason, endPart, flipSide, isTodaySide, isWorkspaceStill, startPart};
+export {countAttributes, countReason, endPart, flipSide, isFlipFixed, isTodaySide, isWorkspaceStill, startPart, timeAttributes};

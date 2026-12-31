@@ -2,9 +2,11 @@ import type {LocalizedTranslate} from '@components/LocaleContextProvider';
 
 import {hasSynchronizationErrorMessage, isConnectionInProgress, isConnectionUnverified} from '@libs/actions/connections';
 import {getDisplayNameForWorkspace} from '@libs/actions/Policy/Policy';
+import {isFlipFixed} from '@libs/f1Switch';
 import {getConnectedHRProvider} from '@libs/merge/HRUtils';
 import {isMergeConnectionName, isMergeSyncing} from '@libs/merge/MergeUtils';
 import {getConnectedATSProvider} from '@libs/merge/RecruitingUtils';
+import {getPolicyReimburserEmail} from '@libs/PolicyPaymentUtils';
 import type {PolicyPaymentAttribution} from '@libs/PolicyPaymentUtils';
 import {
     canCreateReportOnPolicy,
@@ -531,8 +533,10 @@ const reportPreviewPolicySelector = (policy: OnyxEntry<Policy>): ReportPreviewPo
         preventSelfApproval: policy.preventSelfApproval,
         preventPayoutNonReimbursableReports: policy.preventPayoutNonReimbursableReports,
         reimbursementChoice: policy.reimbursementChoice,
-        reimburser: policy.reimburser,
-        achAccount: policy.achAccount,
+        // Without a bank account, achAccount only names the payer. The server clears and resends it around every new expense,
+        // so pass on who pays instead, which stays the same.
+        reimburser: isFlipFixed() ? getPolicyReimburserEmail(policy) : policy.reimburser,
+        achAccount: !isFlipFixed() || policy.achAccount?.bankAccountID ? policy.achAccount : undefined,
         autoReimbursement: policy.autoReimbursement,
         autoReimbursementLimit: policy.autoReimbursementLimit,
         autoReporting: policy.autoReporting,
