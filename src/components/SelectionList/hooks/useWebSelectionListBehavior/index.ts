@@ -11,7 +11,7 @@ function useWebSelectionListBehavior(_options: UseWebSelectionListBehaviorOption
     const [shouldDisableHoverStyle, setShouldDisableHoverStyle] = useState(false);
 
     return {
-        shouldIgnoreFocus: false,
+        shouldIgnoreFocus: () => false,
         shouldDebounceScrolling: false,
         shouldDisableHoverStyle,
         setShouldDisableHoverStyle,

@@ -3,7 +3,7 @@ import {canUseTouchScreen} from '@libs/DeviceCapabilities';
 
 import CONST from '@src/CONST';
 
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Keyboard} from 'react-native';
 
 import type {UseWebSelectionListBehaviorOptions, UseWebSelectionListBehaviorResult} from './types';
@@ -15,7 +15,8 @@ import type {UseWebSelectionListBehaviorOptions, UseWebSelectionListBehaviorResu
  * - Optional hover style tracking for mouse interactions
  */
 function useWebSelectionListBehavior({shouldTrackHoverStyle = false, shouldHideKeyboardOnScroll = true}: UseWebSelectionListBehaviorOptions = {}): UseWebSelectionListBehaviorResult {
-    const [isScreenTouched, setIsScreenTouched] = useState(false);
+    // A ref, not state: every touch on the page changes it, and as state it re-rendered all rows of every mounted list
+    const isScreenTouchedRef = useRef(false);
     const [shouldDebounceScrolling, setShouldDebounceScrolling] = useState(false);
     const [shouldDisableHoverStyle, setShouldDisableHoverStyle] = useState(false);
 
@@ -25,10 +26,14 @@ function useWebSelectionListBehavior({shouldTrackHoverStyle = false, shouldHideK
             return;
         }
 
-        const touchStart = () => setIsScreenTouched(true);
-        const touchEnd = () => setIsScreenTouched(false);
+        const touchStart = () => {
+            isScreenTouchedRef.current = true;
+        };
+        const touchEnd = () => {
+            isScreenTouchedRef.current = false;
+        };
 
-        // We're setting `isScreenTouched` in this listener only for web platforms with touchscreen (mWeb) where
+        // We're setting `isScreenTouchedRef` in this listener only for web platforms with touchscreen (mWeb) where
         // we want to dismiss the keyboard only when the list is scrolled by the user and not when it's scrolled programmatically.
         document.addEventListener('touchstart', touchStart);
         document.addEventListener('touchend', touchEnd);
@@ -100,14 +105,14 @@ function useWebSelectionListBehavior({shouldTrackHoverStyle = false, shouldHideK
     // In SearchPageBottomTab we use useAnimatedScrollHandler from reanimated(for performance reasons) and it returns object instead of function. In that case we cannot change it to a function call, that's why we have to choose between onScroll and defaultOnScroll.
     const onScroll = () => {
         // Only dismiss the keyboard whenever the user scrolls the screen and `shouldHideKeyboardOnScroll` is true
-        if (!isScreenTouched || !shouldHideKeyboardOnScroll) {
+        if (!isScreenTouchedRef.current || !shouldHideKeyboardOnScroll) {
             return;
         }
         Keyboard.dismiss();
     };
 
     return {
-        shouldIgnoreFocus: isMobileChrome() && isScreenTouched,
+        shouldIgnoreFocus: () => isMobileChrome() && isScreenTouchedRef.current,
         shouldDebounceScrolling,
         shouldDisableHoverStyle,
         setShouldDisableHoverStyle,

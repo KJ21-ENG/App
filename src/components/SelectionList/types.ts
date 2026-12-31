@@ -79,8 +79,8 @@ type BaseSelectionListProps<TItem extends ListItem> = {
     /** Whether to update the focused item on a row select */
     shouldUpdateFocusedIndex?: boolean;
 
-    /** Whether to ignore focus events */
-    shouldIgnoreFocus?: boolean;
+    /** Whether to ignore focus events. Pass a function when the answer changes often, so the rows don't re-render with it */
+    shouldIgnoreFocus?: boolean | (() => boolean);
 
     onScrollBeginDrag?: () => void;
 

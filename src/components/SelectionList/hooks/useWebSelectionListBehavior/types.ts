@@ -9,8 +9,8 @@ type UseWebSelectionListBehaviorOptions = {
 };
 
 type UseWebSelectionListBehaviorResult = {
-    /** Whether the current focus should be ignored (touch event on mobile chrome) */
-    shouldIgnoreFocus: boolean;
+    /** Tells, at the moment of a focus event, whether to ignore it (touch event on mobile chrome) */
+    shouldIgnoreFocus: () => boolean;
 
     /** Whether scrolling should be debounced (during keyboard navigation) */
     shouldDebounceScrolling: boolean;

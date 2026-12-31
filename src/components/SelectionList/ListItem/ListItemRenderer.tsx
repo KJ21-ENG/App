@@ -15,7 +15,7 @@ type ListItemRendererProps<TItem extends ListItem> = Omit<ListItemProps<TItem>, 
     ListItem: ListItemComponent<TItem>;
     index: number;
     normalizedIndex?: number;
-    shouldIgnoreFocus?: boolean;
+    shouldIgnoreFocus?: boolean | (() => boolean);
     shouldSingleExecuteRowSelect?: boolean;
     shouldUseOptionRole: boolean;
     selectRow: (item: TItem, indexToFocus?: number) => void;
@@ -72,7 +72,7 @@ function ListItemRenderer<TItem extends ListItem>({
                 titleNumberOfLines={titleNumberOfLines}
                 alternateTextNumberOfLines={alternateTextNumberOfLines}
                 onFocus={(event: NativeSyntheticEvent<ExtendedTargetedEvent>) => {
-                    if (shouldIgnoreFocus || isDisabled) {
+                    if (isDisabled || (typeof shouldIgnoreFocus === 'function' ? shouldIgnoreFocus() : shouldIgnoreFocus)) {
                         return;
                     }
                     // Prevent unexpected scrolling on mobile Chrome after the context menu closes by ignoring programmatic focus not triggered by direct user interaction.
