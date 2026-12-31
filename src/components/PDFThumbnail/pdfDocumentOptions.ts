@@ -3,6 +3,9 @@
 const PDF_DOCUMENT_OPTIONS = {
     cMapUrl: '/cmaps/',
     cMapPacked: true,
+    // Let the browser decode photos inside PDFs. pdf.js 5 leaves this off in Chrome only, because of Chrome bugs that are fixed now.
+    // Without it, a scanned page is decoded in JavaScript, which takes over a second.
+    isImageDecoderSupported: true,
 };
 
 export default PDF_DOCUMENT_OPTIONS;
