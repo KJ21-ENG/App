@@ -10,7 +10,8 @@ type Side = 'today' | 'cards';
 
 type OpenPart = {name: string; start: number; inner: number};
 
-const f1: {side: Side; count: number; timer?: ReturnType<typeof setTimeout>} = {side: 'today', count: 0};
+const f1: {side: Side; count: number; timer?: ReturnType<typeof setTimeout>; reasonTimer?: ReturnType<typeof setTimeout>} = {side: 'today', count: 0};
+const reasons = new Map<string, number>();
 const openParts: OpenPart[] = [];
 const totals = new Map<string, {count: number; time: number}>();
 
@@ -31,6 +32,18 @@ function logTotals() {
     const text = Array.from(totals, ([name, {count, time}]) => `${name} ${count}x ${Math.round(time)} ms`).join(', ');
     totals.clear();
     Log.info(`[F1] drawn ${text}`);
+}
+
+function logReasons() {
+    f1.reasonTimer = undefined;
+    const text = Array.from(reasons, ([name, count]) => `${name} ${count}`).join(', ');
+    reasons.clear();
+    Log.info(`[F1] why ${text}`);
+}
+
+function countReason(name: string) {
+    reasons.set(name, (reasons.get(name) ?? 0) + 1);
+    f1.reasonTimer ??= setTimeout(logReasons, 150);
 }
 
 function startPart(name: string) {
@@ -56,4 +69,4 @@ function endPart(name: string) {
     f1.timer ??= setTimeout(logTotals, 150);
 }
 
-export {endPart, flipSide, isTodaySide, startPart};
+export {countReason, endPart, flipSide, isTodaySide, startPart};

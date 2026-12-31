@@ -1,3 +1,4 @@
+import useF1Why from '@hooks/useF1Why';
 import F1Timed from '@components/F1Timed';
 import TransactionPreview from '@components/ReportActionItem/TransactionPreview';
 import {useWideRHPActions} from '@components/WideRHPContextProvider';
@@ -143,6 +144,7 @@ function MoneyRequestReportPreview({
     const {isOffline} = useNetwork();
     const [isToday] = useState(isTodaySide);
     const {allReportTransactions, transactions, transactionsWithReceipts} = useSidedLists(useReportPreviewTransactions(iouReportID, isOffline), isToday);
+    useF1Why('card', {iouReport, chatReport, action, isHovered, onPaymentOptionsShow, onPaymentOptionsHide, invoiceReceiverPolicy, transactions, styles, StyleUtils});
     const orderedTransactionsRef = useRef<Transaction[]>([]);
     const handleOrderedTransactionsChange = (orderedTransactions: Transaction[]) => {
         orderedTransactionsRef.current = orderedTransactions;

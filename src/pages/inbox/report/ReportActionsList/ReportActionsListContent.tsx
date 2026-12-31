@@ -1,3 +1,4 @@
+import useF1Why from '@hooks/useF1Why';
 import F1Timed from '@components/F1Timed';
 import {renderScrollComponent as renderActionSheetAwareScrollView} from '@components/ActionSheetAwareScrollView';
 import InvertedFlashList from '@components/FlashList/InvertedFlashList';
@@ -166,6 +167,8 @@ function ReportActionsListContent({reportID, onLayout}: ReportActionsListProps) 
         unreadMarkerReportActionID,
         linkedReportActionID,
     });
+
+    useF1Why('list', {report, transactionThreadReport, sortedReportActions, sortedVisibleReportActions, reportActionsListData, listData, listProps, renderItem, extraData, reportNameValuePairs, reportAttributes, hasReportLoadFinished, hasOnceLoadedReportActions});
 
     const listHeaderComponent = (
         <>

@@ -1,15 +1,18 @@
+import {isTodaySide} from '@libs/f1Switch';
 import getNonEmptyStringOnyxID from '@libs/getNonEmptyStringOnyxID';
 import {getDistanceRateCustomUnitRate} from '@libs/PolicyUtils';
 import {getVisibleTransactionViolations, isDistanceRequest} from '@libs/TransactionUtils';
 import {syncCustomUnitOutOfPolicyViolation, syncCustomUnitRateOutOfDateRangeViolation} from '@libs/Violations/ViolationsUtils';
 
 import ONYXKEYS from '@src/ONYXKEYS';
+import {getStableReportSelector} from '@src/selectors/Report';
 import type {Policy, TransactionViolation, TransactionViolations} from '@src/types/onyx';
 import getEmptyArray from '@src/types/utils/getEmptyArray';
 
 import type {OnyxEntry} from 'react-native-onyx';
 
 import {loginSelector} from '@selectors/PersonalDetails';
+import {useState} from 'react';
 
 import useCurrentUserPersonalDetails from './useCurrentUserPersonalDetails';
 import useDistanceRateOriginalPolicy from './useDistanceRateOriginalPolicy';
@@ -29,7 +32,9 @@ function useTransactionViolations(
 ): TransactionViolations {
     const [transaction] = useOnyx(`${ONYXKEYS.COLLECTION.TRANSACTION}${getNonEmptyStringOnyxID(transactionID)}`);
     const [transactionViolations = getEmptyArray<TransactionViolation>()] = useOnyx(`${ONYXKEYS.COLLECTION.TRANSACTION_VIOLATIONS}${transactionID}`);
-    const [iouReport] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT}${getNonEmptyStringOnyxID(transaction?.reportID)}`);
+    // TEST BUILD ONLY: side "today" listens to the whole report, as shipped
+    const [isToday] = useState(isTodaySide);
+    const [iouReport] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT}${getNonEmptyStringOnyxID(transaction?.reportID)}`, {selector: isToday ? undefined : getStableReportSelector});
     const [ownerLogin] = usePersonalDetail(iouReport?.ownerAccountID, loginSelector);
     const [subscribedReportPolicy] = useOnyx(`${ONYXKEYS.COLLECTION.POLICY}${reportPolicyFromCaller ? undefined : iouReport?.policyID}`);
     const reportPolicy = reportPolicyFromCaller ?? subscribedReportPolicy;

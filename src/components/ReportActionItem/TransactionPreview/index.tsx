@@ -1,3 +1,4 @@
+import useF1Why from '@hooks/useF1Why';
 import F1Timed from '@components/F1Timed';
 import {useSession} from '@components/OnyxListItemProvider';
 import PressableWithoutFeedback from '@components/Pressable/PressableWithoutFeedback';
@@ -71,6 +72,28 @@ function TransactionPreview(props: TransactionPreviewProps) {
     const violations = useTransactionViolations(transaction?.transactionID, true, undefined, policy);
     const [walletTerms] = useOnyx(ONYXKEYS.WALLET_TERMS);
     const session = useSession();
+    useF1Why('expense', {
+        action,
+        chatReport,
+        contextAction,
+        reportPreviewAction,
+        onPreviewPressed,
+        shouldHighlight,
+        containerStyles: props.containerStyles,
+        isHovered: props.isHovered,
+        transaction,
+        originalTransaction,
+        report,
+        policy,
+        policyCategories,
+        policyTags,
+        violations,
+        walletTerms,
+        session,
+        route,
+        translate,
+        convertToDisplayString,
+    });
     const {managerID, ownerAccountID} = getTransactionPreviewParticipantIDs(report, reportPreviewAction);
 
     // Get transaction violations for given transaction id from onyx, find duplicated transactions violations and get duplicates

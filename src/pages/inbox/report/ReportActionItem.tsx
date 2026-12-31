@@ -1,3 +1,4 @@
+import useF1Why from '@hooks/useF1Why';
 import * as ActionSheetAwareScrollView from '@components/ActionSheetAwareScrollView';
 import {AttachmentContext} from '@components/AttachmentContext';
 import HiddenAccessibilityDescription from '@components/HiddenAccessibilityDescription';
@@ -211,6 +212,7 @@ function ReportActionItem({
     reportsParentHierarchy,
     onExpandedSystemMessageReady,
 }: ReportActionItemProps) {
+    useF1Why('row', {action, report, transactionThreadReport, chatReport, parentReportAction, displayAsGroup, shouldDisplayNewMarker, parentReportActionForTransactionThread, reportsParentHierarchy, onExpandedSystemMessageReady});
     const reportID = report?.reportID ?? action?.reportID;
     const {accountID: currentUserAccountID} = useCurrentUserPersonalDetails();
     const originalReportID = useOriginalReportID(report?.reportID, action);
