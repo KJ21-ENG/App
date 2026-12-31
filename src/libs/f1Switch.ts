@@ -7,7 +7,7 @@ import Log from './Log';
 type Side = 'today' | 'cards' | 'payer' | 'both';
 
 /** Blocks of three: chat-list rows stay mounted when the side changes, so the first chat after a change is a warm-up */
-const SIDES: Side[] = ['today', 'today', 'today', 'payer', 'payer', 'payer'];
+const SIDES: Side[] = ['today', 'today', 'today', 'both', 'both', 'both'];
 
 const f1: {side: Side; count: number} = {side: 'today', count: 0};
 
