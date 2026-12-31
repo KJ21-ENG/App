@@ -543,7 +543,7 @@ describe('MoneyRequestReportPreview', () => {
             await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${mockIOUReport.reportID}`, {
                 first: {...mockAction, reportActionID: 'first', originalMessage: {IOUTransactionID: mockTransaction.transactionID}},
                 second: {...mockAction, reportActionID: 'second', originalMessage: {IOUTransactionID: mockSecondTransactionID}},
-            } as OnyxMergeInput<`reportActions_${string}`>);
+            });
         });
         renderPage({});
         await waitForBatchedUpdatesWithAct();
