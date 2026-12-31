@@ -1,4 +1,5 @@
 /** Defer mounting report actions until the initial Inbox tab transition settles. */
+import {F1Flip} from '@components/F1Timed';
 import NavigationDeferredMount from '@components/NavigationDeferredMount';
 
 import CONST from '@src/CONST';
@@ -18,7 +19,12 @@ type ReportActionsWithInboxTabDeferredMountProps = {
 
 function ReportActionsWithInboxTabDeferredMount({reportID, shouldDefer}: ReportActionsWithInboxTabDeferredMountProps) {
     if (!shouldDefer) {
-        return <ReportActions />;
+        return (
+            <>
+                <F1Flip />
+                <ReportActions />
+            </>
+        );
     }
 
     return (
@@ -33,6 +39,7 @@ function ReportActionsWithInboxTabDeferredMount({reportID, shouldDefer}: ReportA
                 />
             }
         >
+            <F1Flip />
             <ReportActions />
         </NavigationDeferredMount>
     );

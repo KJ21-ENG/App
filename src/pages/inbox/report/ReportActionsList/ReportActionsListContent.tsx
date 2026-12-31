@@ -1,3 +1,4 @@
+import F1Timed from '@components/F1Timed';
 import {renderScrollComponent as renderActionSheetAwareScrollView} from '@components/ActionSheetAwareScrollView';
 import InvertedFlashList from '@components/FlashList/InvertedFlashList';
 import MerchantRuleSuggestionBanner from '@components/MerchantRuleSuggestionBanner';
@@ -224,7 +225,7 @@ function ReportActionsListContent({reportID, onLayout}: ReportActionsListProps) 
     }
 
     return (
-        <>
+        <F1Timed name="list">
             {/* Pinned over the top of the list rather than laid out inside it, so scrolling the expense detail view
                 does not carry it out of sight. Renders nothing on the layouts the composer mount serves. */}
             <MerchantRuleSuggestionBanner
@@ -268,7 +269,7 @@ function ReportActionsListContent({reportID, onLayout}: ReportActionsListProps) 
                     key={listID}
                 />
             </ReportActionsListPaddingView>
-        </>
+        </F1Timed>
     );
 }
 

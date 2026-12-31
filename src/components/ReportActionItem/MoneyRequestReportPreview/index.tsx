@@ -1,3 +1,4 @@
+import F1Timed from '@components/F1Timed';
 import TransactionPreview from '@components/ReportActionItem/TransactionPreview';
 import {useWideRHPActions} from '@components/WideRHPContextProvider';
 import {clearPendingRHPWidth} from '@components/WideRHPContextProvider/pendingRHPWidths';
@@ -17,6 +18,7 @@ import useTransactionViolations from '@hooks/useTransactionViolations';
 
 import {createTransactionThreadReport, openReport, setOptimisticTransactionThread} from '@libs/actions/Report';
 import {CAROUSEL_SOURCE, clearActiveTransactionIDsForSource, getActiveTransactionIDs, setActiveTransactionIDs} from '@libs/actions/TransactionThreadNavigation';
+import {isTodaySide} from '@libs/f1Switch';
 import getNonEmptyStringOnyxID from '@libs/getNonEmptyStringOnyxID';
 import {canUseSingleExpenseTableView} from '@libs/MoneyRequestReportUtils';
 import {getAllPersonalDetails} from '@libs/PersonalDetailsStore';
@@ -26,6 +28,7 @@ import {
     getExpenseCreationIOUActionForTransactionID,
     getExpenseCreationTransactionID,
     getIOUActionForReportID,
+    getIOUActionsByTransactionID,
     getOriginalMessage,
     isDeletedAction,
     isMoneyRequestAction,
@@ -62,6 +65,8 @@ import resolvePressOrigin from './resolvePressOrigin';
 
 const hasReportActionsSelector = (reportActions: OnyxEntry<ReportActions>) => Object.keys(reportActions ?? {}).length > 0;
 
+const iouActionsByTransactionIDSelector = (reportActions: OnyxEntry<ReportActions>): Record<string, ReportAction> => Object.fromEntries(getIOUActionsByTransactionID(reportActions));
+
 // The stagger between the report and the expense that design asked for: https://github.com/Expensify/App/pull/92546#issuecomment-4687440972
 const PRESSED_EXPENSE_CASCADE_DELAY = 180;
 
@@ -81,6 +86,34 @@ function getExpenseIOUAction(transaction: Transaction): OnyxEntry<ReportAction> 
         return firstIOUAction;
     }
     return getExpenseCreationIOUActionForTransactionID(Object.values(getAllReportActions(transaction.reportID) ?? {}), transaction.transactionID);
+}
+
+/**
+ * The lists live in their own hook so React Compiler can keep them between renders. In the component below, hooks called after
+ * them prevent that, and a re-render without new data (such as a panel opening over the chat) redrew every expense of every card.
+ */
+function useReportPreviewTransactions(iouReportID: string | undefined, isOffline: boolean) {
+    const reportTransactionsCollection = useReportTransactionsCollection(iouReportID);
+    // Full set of the report's transactions (matches ReportUtils' `getReportTransactions`). Used for the receipt/scan/
+    // reimbursable derivations so they include optimistically-deleted rows, exactly as before the decomposition.
+    const allReportTransactions = Object.values(reportTransactionsCollection ?? {}).filter((transaction): transaction is Transaction => !!transaction);
+    const transactions = allReportTransactions.filter((transaction) => isOffline || transaction.pendingAction !== CONST.RED_BRICK_ROAD_PENDING_ACTION.DELETE);
+    return {allReportTransactions, transactions, transactionsWithReceipts: getTransactionsWithReceipts(allReportTransactions)};
+}
+
+const noActionsSelector = () => undefined;
+
+/** TEST BUILD ONLY: on the side "today" the lists are new on every render, as in the shipped app. */
+function useSidedLists(lists: ReturnType<typeof useReportPreviewTransactions>, isToday: boolean) {
+    'use no memo';
+
+    return isToday
+        ? {
+              allReportTransactions: [...lists.allReportTransactions],
+              transactions: [...lists.transactions],
+              transactionsWithReceipts: [...lists.transactionsWithReceipts],
+          }
+        : lists;
 }
 
 function MoneyRequestReportPreview({
@@ -107,19 +140,19 @@ function MoneyRequestReportPreview({
     const [invoiceReceiverPolicy] = useOnyx(`${ONYXKEYS.COLLECTION.POLICY}${getNonEmptyStringOnyxID(invoiceReceiverPolicyID)}`);
     const invoiceReceiverAccountID = chatReport?.invoiceReceiver && 'accountID' in chatReport.invoiceReceiver ? chatReport.invoiceReceiver.accountID : undefined;
     const [invoiceReceiverPersonalDetail] = usePersonalDetail(invoiceReceiverAccountID);
-    const reportTransactionsCollection = useReportTransactionsCollection(iouReportID);
     const {isOffline} = useNetwork();
-    // Full set of the report's transactions (matches ReportUtils' `getReportTransactions`). Used for the receipt/scan/
-    // reimbursable derivations below so they include optimistically-deleted rows, exactly as before the decomposition.
-    // Kept local to this component rather than passed down, so children only receive the derived values they need.
-    const allReportTransactions = Object.values(reportTransactionsCollection ?? {}).filter((transaction): transaction is Transaction => !!transaction);
-    const transactions = allReportTransactions.filter((transaction) => isOffline || transaction.pendingAction !== CONST.RED_BRICK_ROAD_PENDING_ACTION.DELETE);
+    const [isToday] = useState(isTodaySide);
+    const {allReportTransactions, transactions, transactionsWithReceipts} = useSidedLists(useReportPreviewTransactions(iouReportID, isOffline), isToday);
     const orderedTransactionsRef = useRef<Transaction[]>([]);
     const handleOrderedTransactionsChange = (orderedTransactions: Transaction[]) => {
         orderedTransactionsRef.current = orderedTransactions;
     };
     const [hasIOUReportActions] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${getNonEmptyStringOnyxID(iouReportID)}`, {
         selector: hasReportActionsSelector,
+    });
+    // The expenses only re-render when something they show changes, so the actions they show need their own subscription.
+    const [iouActionsByTransactionID] = useOnyx(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${getNonEmptyStringOnyxID(iouReportID)}`, {
+        selector: isToday ? noActionsSelector : iouActionsByTransactionIDSelector,
     });
     const pendingExpenseTransactionRef = useRef<{transaction: Transaction; originRoute: string; conciergeChat: OnyxEntry<Report>; hasCompletedGuidedSetupFlow: boolean | undefined} | null>(
         null,
@@ -139,7 +172,6 @@ function MoneyRequestReportPreview({
         selector: isLoadingInitialReportActionsSelector,
     });
     const cascadeTimerRef = useRef<{timer: ReturnType<typeof setTimeout>; release: () => void} | null>(null);
-    const transactionsWithReceipts = getTransactionsWithReceipts(allReportTransactions);
     const hasNonReimbursableTransactions = hasNonReimbursableTransactionsTransactionUtils(allReportTransactions);
     const areAllRequestsBeingSmartScanned = areAllRequestsBeingSmartScannedReportUtils(action, allReportTransactions);
     const [policy] = useOnyx(`${ONYXKEYS.COLLECTION.POLICY}${getPolicyIDOrDefault(policyID)}`, {selector: reportPreviewPolicySelector});
@@ -489,7 +521,7 @@ function MoneyRequestReportPreview({
     );
 
     const renderItem: ListRenderItem<Transaction> = ({item}) => {
-        const transactionIOUAction = getIOUActionForReportID(item.reportID, item.transactionID);
+        const transactionIOUAction = isToday ? getIOUActionForReportID(item.reportID, item.transactionID) : iouActionsByTransactionID?.[item.transactionID];
         return (
             <TransactionPreview
                 chatReport={chatReport}
@@ -515,6 +547,7 @@ function MoneyRequestReportPreview({
     };
 
     return (
+        <F1Timed name="card">
         <MoneyRequestReportPreviewContent
             newTransactionIDs={newTransactionIDs}
             iouReportID={iouReportID}
@@ -545,6 +578,7 @@ function MoneyRequestReportPreview({
             shouldShowBorder={shouldShowBorder}
             forwardedFSClass={CONST.FULLSTORY.CLASS.UNMASK}
         />
+        </F1Timed>
     );
 }
 

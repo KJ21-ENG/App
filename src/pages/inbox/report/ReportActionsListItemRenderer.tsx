@@ -1,3 +1,4 @@
+import F1Timed from '@components/F1Timed';
 import {getOriginalMessage, isSentMoneyReportAction, isTransactionThread} from '@libs/ReportActionsUtils';
 import {isChatThread} from '@libs/ReportUtils';
 
@@ -132,6 +133,7 @@ function ReportActionsListItemRenderer({
     const parentReportActionForRow = isCreatedAction ? parentReportAction : undefined;
 
     const reportActionItem = (
+        <F1Timed name="row">
         <ReportActionItem
             shouldHideThreadDividerLine={shouldHideThreadDividerLine}
             hasActionsAfterCreated={shouldDisplayReplyDivider}
@@ -153,6 +155,7 @@ function ReportActionsListItemRenderer({
             reportsParentHierarchy={reportsParentHierarchy}
             onExpandedSystemMessageReady={onExpandedSystemMessageReady}
         />
+        </F1Timed>
     );
 
     if (shouldDisplayParentAction && isChatThread(report)) {

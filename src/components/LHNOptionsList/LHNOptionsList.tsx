@@ -1,3 +1,4 @@
+import F1Timed from '@components/F1Timed';
 import useHorizontalSafeAreaBleed from '@components/HorizontalSafeArea/useHorizontalSafeAreaBleed';
 import useShouldUseFlatNavigationBar from '@components/Navigation/FlatNavigationBar/useShouldUseFlatNavigationBar';
 import {renderTabRootScrollComponent} from '@components/Navigation/TabBarBottomContent/TabRootScrollViewMarker';
@@ -92,6 +93,7 @@ function LHNOptionsList({
             return null;
         }
         return (
+            <F1Timed name="inbox row">
             <OptionRowLHNData
                 reportID={item}
                 viewMode={optionMode}
@@ -101,6 +103,7 @@ function LHNOptionsList({
                 testID={index}
                 shouldUseFlatNavigationBar={shouldUseFlatNavigationBar}
             />
+            </F1Timed>
         );
     };
 

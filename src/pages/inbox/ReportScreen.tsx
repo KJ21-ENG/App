@@ -1,3 +1,4 @@
+import F1Timed from '@components/F1Timed';
 import CollapsibleHeaderOnKeyboard from '@components/CollapsibleHeaderOnKeyboard';
 import OfflineWithFeedback from '@components/OfflineWithFeedback';
 import ScreenWrapper from '@components/ScreenWrapper';
@@ -124,11 +125,13 @@ function ReportScreen({route, navigation, shouldDeferReportActions = false}: Rep
                             testID={`report-screen-${reportIDFromRoute}`}
                         >
                             <ReportNonEssentialsDeferredMount reportID={reportIDFromRoute}>
+                                <F1Timed name="handlers">
                                 <DeleteTransactionNavigateBackHandler reportID={reportIDFromRoute} />
                                 <ReportRouteParamHandler />
                                 <OneTransactionThreadRedirectHandler />
                                 <ReportFetchHandler />
                                 <ReportNavigateAwayHandler />
+                                </F1Timed>
                             </ReportNonEssentialsDeferredMount>
                             <ReportNotFoundGuard>
                                 <LinkedActionNotFoundGuard>
@@ -138,7 +141,9 @@ function ReportScreen({route, navigation, shouldDeferReportActions = false}: Rep
                                         </ReportNonEssentialsDeferredMount>
                                         <CollapsibleReportHeader>
                                             <CollapsibleHeaderOnKeyboard>
-                                                <ReportHeader />
+                                                <F1Timed name="header">
+                                                    <ReportHeader />
+                                                </F1Timed>
                                             </CollapsibleHeaderOnKeyboard>
                                         </CollapsibleReportHeader>
                                         <OfflineWithFeedback
@@ -163,15 +168,19 @@ function ReportScreen({route, navigation, shouldDeferReportActions = false}: Rep
                                                         ]}
                                                         testID="report-actions-view-wrapper"
                                                     >
-                                                        <ReportActionsWithInboxTabDeferredMount
-                                                            reportID={reportIDFromRoute}
-                                                            shouldDefer={shouldDeferReportActions}
-                                                        />
+                                                        <F1Timed name="messages">
+                                                            <ReportActionsWithInboxTabDeferredMount
+                                                                reportID={reportIDFromRoute}
+                                                                shouldDefer={shouldDeferReportActions}
+                                                            />
+                                                        </F1Timed>
                                                         <ReportNonEssentialsDeferredMount
                                                             reportID={reportIDFromRoute}
                                                             placeholder={<ReportActionCompose.Placeholder />}
                                                         >
-                                                            <ReportFooter />
+                                                            <F1Timed name="composer">
+                                                                <ReportFooter />
+                                                            </F1Timed>
                                                         </ReportNonEssentialsDeferredMount>
                                                     </View>
                                                 </AgentZeroStatusProvider>

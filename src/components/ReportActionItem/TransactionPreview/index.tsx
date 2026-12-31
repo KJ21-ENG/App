@@ -1,3 +1,4 @@
+import F1Timed from '@components/F1Timed';
 import {useSession} from '@components/OnyxListItemProvider';
 import PressableWithoutFeedback from '@components/Pressable/PressableWithoutFeedback';
 import {showContextMenuForReport, useShowContextMenuActions, useShowContextMenuState} from '@components/ShowContextMenuContext';
@@ -193,4 +194,13 @@ function TransactionPreview(props: TransactionPreviewProps) {
     );
 }
 
-export default TransactionPreview;
+/** TEST BUILD ONLY */
+function TimedTransactionPreview(props: TransactionPreviewProps) {
+    return (
+        <F1Timed name="expense">
+            <TransactionPreview {...props} />
+        </F1Timed>
+    );
+}
+
+export default TimedTransactionPreview;
