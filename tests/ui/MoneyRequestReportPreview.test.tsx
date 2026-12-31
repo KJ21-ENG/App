@@ -538,7 +538,13 @@ describe('MoneyRequestReportPreview', () => {
     });
 
     it('renders a skeleton if the transaction is empty', async () => {
-        // Given a measured report preview with two transactions.
+        // Given a measured report preview with two transactions, whose actions are loaded.
+        await act(async () => {
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.REPORT_ACTIONS}${mockIOUReport.reportID}`, {
+                first: {...mockAction, reportActionID: 'first', originalMessage: {IOUTransactionID: mockTransaction.transactionID}},
+                second: {...mockAction, reportActionID: 'second', originalMessage: {IOUTransactionID: mockSecondTransactionID}},
+            } as OnyxMergeInput<`reportActions_${string}`>);
+        });
         renderPage({});
         await waitForBatchedUpdatesWithAct();
         setCurrentWidth();
